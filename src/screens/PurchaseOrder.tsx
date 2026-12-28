@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, Sparkles, AlertTriangle, FolderOpen } from 'lucide-react';
+import { Plus, Trash2, Sparkles, AlertTriangle, FolderOpen, FileDown } from 'lucide-react';
+import { downloadPOPdf } from '../utils/poPdf';
 import { useStore } from '../utils/store';
 import { AutoInput, type Option } from '../components/AutoInput';
 import { api, refreshData } from '../utils/api';
@@ -248,7 +249,13 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
                     <td data-label="Supplier">{catalog.suppliers.find(s => s.id === po.supplier_id)?.name ?? po.supplier_id}</td>
                     <td data-label="Lines">{po.lines.length}</td>
                     <td data-label="Schemes used" className="small">{used.join(', ') || '—'}</td>
-                    <td><button className="icon-btn" aria-label="Open" onClick={() => open(po)}><FolderOpen size={16} /></button></td>
+                    <td className="row-actions">
+                      <button className="icon-btn" aria-label="Download PDF" title="Download PDF" onClick={() => downloadPOPdf(po, {
+                        shop: catalog.shops.find(s => s.id === po.shop_id)?.name ?? po.shop_id,
+                        supplier: catalog.suppliers.find(s => s.id === po.supplier_id)?.name ?? po.supplier_id,
+                      }).catch(() => toast('Could not make the PDF'))}><FileDown size={16} /></button>
+                      <button className="icon-btn" aria-label="Open" title="Open" onClick={() => open(po)}><FolderOpen size={16} /></button>
+                    </td>
                   </tr>
                 );
               })}
