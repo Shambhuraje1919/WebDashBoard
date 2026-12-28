@@ -31,9 +31,9 @@ export function Login({ onIn }: { onIn: (u: User) => void }) {
     <div className="login">
       <ThemeToggle className="login-theme" />
       <form className="card login-card" onSubmit={submit}>
-        <div className="logo lg">O</div>
-        <h1>Sign in</h1>
-        <p className="muted small">Create store offers by voice</p>
+        <div className="logo lg">F</div>
+        <h1>FreeDive AI</h1>
+        <p className="muted small">Bas boliye, dukaan ka kaam ho jayega. Sign in to continue.</p>
 
         <label className="lbl">Username
           <input className="inp" autoComplete="username" autoCapitalize="none" value={username} onChange={e => setUsername(e.target.value)} required />

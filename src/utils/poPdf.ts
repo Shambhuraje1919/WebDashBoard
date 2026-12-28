@@ -70,5 +70,6 @@ async function buildPOPdf(po: PO, names: { shop: string; supplier: string }) {
   if (saved) doc.text(`Scheme benefit on this order: ${rs(saved)}`, 14, y);
   doc.text(`Prices and scheme terms as at ${new Date(String(po.snapshot?.at ?? po.created_at ?? Date.now())).toLocaleString('en-IN')}.`, 14, y + 6);
 
+  doc.setFontSize(8).setTextColor(150).text('Made with FreeDive AI', W - 14, doc.internal.pageSize.getHeight() - 8, { align: 'right' });
   return { doc, filename: `PO-${po.no ?? ''}_${po.po_date}_${names.supplier.replace(/[^\w]+/g, '-')}.pdf` };
 }
