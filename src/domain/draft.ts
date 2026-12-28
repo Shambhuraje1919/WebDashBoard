@@ -39,13 +39,85 @@ const ALL = new Set(['all', '*', 'sab', 'every', 'allshops', 'allsuppliers']);
 
 export function matchProducts(d: ProductDesc, products: Product[]): Product[] {
   const b = norm(d.brand);
-  return products.filter(p =>
+  const hits = products.filter(p =>
     (!b || norm(p.brand).includes(b) || b.includes(norm(p.brand)) || norm(p.name).includes(b)) &&
     (!d.category || norm(p.category) === norm(d.category)) &&
     (!d.size_name || norm(p.size_name) === norm(d.size_name)) &&
     (!d.volume_ml || p.volume_ml === Number(d.volume_ml)) &&
     (!d.type || p.type === d.type) &&
     (!d.packing || p.packing === d.packing));
+  // "Royal Stag" means Royal Stag, not also "Royal Stag Barrel Select".
+  const exact = b ? hits.filter(p => norm(p.brand) === b) : [];
+  return exact.length ? exact : hits;
+}
+
+const unitWord = (x?: string, n?: number) => (x === 'CASE' ? (n === 1 ? 'case' : 'cases') : n === 1 ? 'bottle' : 'bottles');
+
+/** Title made from what is filled, so nobody has to say or type a name. */
+export function autoName(d: SchemeDraft, product_ids: string[], cat: Catalog): string {
+  const first = product_ids[0] ? cat.products.find(p => p.id === product_ids[0])?.brand : d.products?.[0]?.brand;
+  let core = '';
+  if (d.kind === 'FREE_GOODS' && d.buy_qty && d.free_qty) core = `Buy ${d.buy_qty} ${unitWord(d.buy_unit, d.buy_qty)} get ${d.free_qty} ${unitWord(d.free_unit, d.free_qty)} free`;
+  if (d.kind === 'RATE' && d.slabs?.length) core = `Rate slabs from ${Math.min(...d.slabs.map(x => x.min_qty || 0))}`;
+  if (d.kind === 'TARGET' && d.levels?.length) core = `Target ${d.levels.map(l => l.target).join('/')}`;
+  return core ? [first, core].filter(Boolean).join(': ') : '';
+}
+
+/**
+ * The one next question for the voice assistant, short and in Hinglish, with the likely answer
+ * offered so the owner can just say "haan". Null when nothing is missing.
+ */
+export function nextAsk(blockers: string[], d: SchemeDraft, cat: Catalog): string | null {
+  // Natural order: what product, what offer, which dates, where, who gives it.
+  const ORDER = ['product', 'products', 'kind', 'buy', 'free', 'case_size', 'method', 'slab', 'below', 'above', 'unit', 'levels',
+    'start_date', 'end_date', 'suppliers', 'shops', 'unknown', 'combine', 'given_by', 'name'];
+  const rank = (x: string) => { const i = ORDER.findIndex(k => x.startsWith(k)); return i < 0 ? ORDER.length : i; };
+  const b = [...blockers].sort((x, y) => rank(x) - rank(y))[0];
+  if (!b) return null;
+  const has = (k: string) => blockers.some(x => x.startsWith(k));
+  if (b.startsWith('product unclear')) {
+    const desc = resolveProducts(d, cat.products).find(r => r.matches.length > 1);
+    const m = desc?.matches ?? [];
+    const brands = [...new Set(m.map(p => p.brand))];
+    if (brands.length > 1) {
+      // "Kaunsa Kingfisher: Premium, Strong, Ultra, ya aur?" — say the shared part once.
+      const words = brands.map(x => x.split(' '));
+      let k = 0;
+      while (words.every(w => w[k] && w[k] === words[0][k])) k++;
+      const head = words[0].slice(0, k).join(' ');
+      const rest = brands.map((x, i) => words[i].slice(k).join(' ') || 'normal');
+      return `Kaunsa${head ? ` ${head}` : ''}: ${rest.slice(0, 3).join(', ')}${rest.length > 3 ? ', ya koi aur' : ''}?`;
+    }
+    const sizes = [...new Set(m.map(p => [p.size_name, p.volume_ml && `${p.volume_ml} ml`, p.packing === 'Can' ? 'can' : ''].filter(Boolean).join(' ')))];
+    return `Kaunsa size: ${sizes.slice(0, 4).join(', ')}?`;
+  }
+  if (b.startsWith('product not in catalogue')) return 'Ye product list mein nahi mila, naam phir se boliye?';
+  if (b.startsWith('products')) return 'Kaunsa product?';
+  if (b.startsWith('kind')) return 'Free bottle wala scheme hai, rate wala, ya target?';
+  if (b.startsWith('given_by')) {
+    const ids = d.product_ids?.length ? d.product_ids : resolveProducts(d, cat.products).flatMap(r => (r.matches.length === 1 ? [r.matches[0].id] : []));
+    const co = cat.products.find(p => p.id === ids[0])?.company;
+    return co ? `Scheme kisne diya: ${co}, ya koi supplier?` : 'Scheme kisne diya? Company ya supplier ka naam.';
+  }
+  if (b.startsWith('buy_qty') || b.startsWith('free_qty') || b.startsWith('buy_unit') || b.startsWith('free_unit')) return 'Kitne lene pe kitne free?';
+  if (b.startsWith('case_size')) return 'Ek case mein kitni bottle?';
+  if (b.startsWith('free_product')) return 'Free kaunsa product milega?';
+  if (b.startsWith('free product unclear')) return 'Free product ka poora naam?';
+  if (b.startsWith('start_date')) return has('end_date') ? 'Aaj se, aur kab tak?' : 'Aaj se shuru?';
+  if (b.startsWith('end_date')) return 'Kab tak chalega?';
+  if (b.startsWith('start_date is after')) return 'Shuru ki date end se baad hai, sahi dates boliye?';
+  if (b.startsWith('suppliers')) return has('shops') ? 'Sab suppliers aur sab shops ke liye?' : 'Sab suppliers ke liye?';
+  if (b.startsWith('shops')) return 'Sab shops ke liye?';
+  if (b.startsWith('unknown supplier')) return `${b.slice(18)} supplier list mein nahi hai, kaunsa supplier?`;
+  if (b.startsWith('unknown shop')) return `${b.slice(14)} shop list mein nahi hai, kaunsi shop?`;
+  if (b.startsWith('combine')) return 'Dono products ki quantity milake ginein?';
+  if (b.startsWith('method')) return 'Har slab ka alag rate, ya poori quantity pe naya rate?';
+  if (b.startsWith('slabs') || b.startsWith('slab ')) return 'Kitni quantity pe kitna rate?';
+  if (b.startsWith('below first')) return 'Usse kam pe normal rate?';
+  if (b.startsWith('above ')) return 'Usse upar last slab ka rate, ya normal?';
+  if (b.startsWith('unit')) return 'Target bottles mein ya cases mein?';
+  if (b.startsWith('levels')) return 'Target kitna, aur kya milega?';
+  return null;
 }
 
 export function resolveProducts(d: SchemeDraft, products: Product[]) {
@@ -86,7 +158,8 @@ export function buildScheme(d: SchemeDraft, cat: Catalog): { scheme: DistOmit<Sc
   const sup = resolveNames(d.suppliers, cat.suppliers);
   const shp = resolveNames(d.shops, cat.shops);
 
-  need(d.name, 'name');
+  const name = d.name?.trim() || autoName(d, product_ids, cat);
+  need(name, 'name');
   need(d.given_by, 'given_by (company or supplier name)');
   need(d.kind, 'kind (bottle/case free goods, rate, or target)');
   need(product_ids.length || d.products?.length, 'products');
@@ -101,10 +174,15 @@ export function buildScheme(d: SchemeDraft, cat: Catalog): { scheme: DistOmit<Sc
   if (multi && d.kind !== 'TARGET') need(d.combine, 'combine: do quantities of the products add up? (O5)');
 
   const base = {
-    name: d.name ?? '', given_by: d.given_by ?? '', given_by_kind: d.given_by_kind ?? 'company',
+    name, given_by: d.given_by ?? '', given_by_kind: d.given_by_kind ?? 'company',
     product_ids, start_date: d.start_date ?? '', end_date: d.end_date ?? '',
     suppliers: sup.ids, shops: shp.ids, combine: d.combine ?? null, notes: d.notes,
   };
+
+  // Case size from the catalogue when every product has the same single case size (saves a question).
+  const sizes = [...new Set(product_ids.flatMap(id => cat.products.find(p => p.id === id)?.case_sizes ?? []))];
+  const known_cs = !d.case_size && sizes.length === 1 && product_ids.every(id => cat.products.find(p => p.id === id)?.case_sizes.length === 1) ? sizes[0] : undefined;
+  if (known_cs) d = { ...d, case_size: known_cs };
 
   if (d.kind === 'FREE_GOODS') {
     need(d.buy_unit, 'buy_unit (bottles or cases)');

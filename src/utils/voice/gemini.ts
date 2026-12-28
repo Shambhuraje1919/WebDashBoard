@@ -4,6 +4,7 @@ import { GoogleGenAI, type LiveServerMessage, type Session } from '@google/genai
 import { useStore } from '../store';
 import { runTool } from './tools';
 import { rms, type Driver, type VoiceSession } from './types';
+import { vlog, vlogFlush, vlogStart } from './log';
 
 const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
 
@@ -55,19 +56,21 @@ export class GeminiVoice implements Driver {
       callbacks: {
         onopen: () => opened(),
         onmessage: m => this.onMessage(m),
-        onerror: e => console.warn('[gemini] error', e),
-        onclose: e => { if (!this.closed) this.onDrop?.(e.reason || 'Gemini connection closed'); },
+        onerror: e => { console.warn('[gemini] error', e); vlog('error', { msg: String((e as ErrorEvent).message ?? e) }); },
+        onclose: e => { vlog('close', { code: e.code, reason: e.reason, byUs: this.closed }); vlogFlush(); if (!this.closed) this.onDrop?.(e.reason || 'Gemini connection closed'); },
       },
     });
     await ready;
+    vlogStart('gemini', s.model);
 
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    this.note('Greet in one short Hinglish line and ask which scheme to record.', true);
+    this.note('Say exactly: "Boliye, kaunsa scheme?" Nothing else.', true);
   }
 
   stop() {
+    if (!this.closed) { vlog('stop'); vlogFlush(); }
     this.closed = true;
     this.flushPlayback();
     if (this.worklet) this.worklet.port.onmessage = null;
@@ -110,6 +113,7 @@ export class GeminiVoice implements Driver {
 
     if (sc?.interrupted) {
       // Owner barged in: drop queued audio immediately.
+      vlog('interrupted', { aiSoFar: this.outText.trim() });
       this.flushPlayback();
       this.waitingFirstAudio = true;
       st.setVoice('listening');
@@ -121,12 +125,15 @@ export class GeminiVoice implements Driver {
 
     if (sc?.inputTranscription?.text) this.inText += sc.inputTranscription.text;
     if (sc?.outputTranscription?.text) {
-      if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); this.inText = ''; }
+      if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); vlog('you', { text: this.inText.trim() }); this.inText = ''; }
       this.outText += sc.outputTranscription.text;
     }
     if (sc?.turnComplete) {
-      if (this.inText.trim()) st.addLine({ who: 'you', text: this.inText.trim() });
-      if (this.outText.trim()) st.addLine({ who: 'ai', text: this.outText.trim() });
+      if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); vlog('you', { text: this.inText.trim() }); }
+      // Transcription sometimes comes back in a stray script ("ÛÛ’Û”"); the audio itself is fine. Keep Latin text only.
+      const ai = this.outText.replace(/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}₹]/gu, '').replace(/\s+/g, ' ').trim();
+      if (ai) st.addLine({ who: 'ai', text: ai });
+      if (this.outText.trim()) vlog('ai', { text: this.outText.trim(), ms: st.latencyMs });
       this.inText = this.outText = '';
       this.waitingFirstAudio = true;
     }
@@ -135,6 +142,7 @@ export class GeminiVoice implements Driver {
       const functionResponses = [];
       for (const fc of m.toolCall.functionCalls) {
         const response = await runTool(fc.name || '', fc.args || {}, this.onSave());
+        vlog('tool', { name: fc.name, args: (fc.args as any)?.fields ?? fc.args, say: response.say, missing: response.missing, error: response.error });
         functionResponses.push({ id: fc.id, name: fc.name, response });
       }
       this.session?.sendToolResponse({ functionResponses });

@@ -1,7 +1,7 @@
 // Data model from "Inventory Types, Supplier Schemes and PO Scheme Recommendation" (Sanket Wani, 2026-12-28).
 // Money is integer paise everywhere it is stored.
 
-export const CATEGORIES = ['Whiskey', 'Scotch', 'Vodka', 'Gin', 'Wine', 'Beer', 'Tequila', 'Soju'] as const; // O17: more can be added
+export const CATEGORIES = ['Whiskey', 'Scotch', 'Vodka', 'Gin', 'Rum', 'Brandy', 'Wine', 'Beer', 'Tequila', 'Soju'] as const; // O17: more can be added
 export type Packing = 'Bottle' | 'Can';
 export type RangeType = 'Regular' | 'Imported';
 

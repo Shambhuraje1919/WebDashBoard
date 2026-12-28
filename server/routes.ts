@@ -50,8 +50,9 @@ const catalog = () => ({ products: products.all(), prices: prices.all(), shops: 
 // Body: { draft, status: 'draft' | 'active', documents? }. The server rebuilds and re-checks the draft itself.
 routes.post('/schemes', (req, res) => {
   const { draft, status, documents } = req.body ?? {};
-  if (!draft?.name) return bad(res, 'name required');
+  if (!draft) return bad(res, 'draft required');
   const { scheme, blockers } = buildScheme(draft as SchemeDraft, catalog());
+  if (!scheme.name) return bad(res, 'name required'); // auto-named from product + offer when not given
   if (status === 'active' && blockers.length) return bad(res, blockers.map(b => `Cannot activate: ${b}`));
   res.json(schemes.insert({ ...scheme, status: status === 'active' ? 'active' : 'draft', documents: documents ?? [],
     draft, created_at: new Date().toISOString() } as unknown as Scheme));

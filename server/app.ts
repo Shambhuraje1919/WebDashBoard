@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { routes } from './routes.js';
 import { seedDemo } from './data.js';
+import { seedCatalog } from './catalogSeed.js';
 import { createSession, availableProviders } from './voiceSession.js';
 import { extractScheme } from './extract.js';
 import { authRoutes, authMiddleware } from './auth.js';
@@ -33,6 +34,15 @@ app.post('/api/voice/session', async (req, res) => {
   }
 });
 
+// Voice conversation log from the browser: printed (shows in Render's Logs tab) and kept in data/voice-log.jsonl.
+app.post('/api/voice/log', (req, res) => {
+  const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 200) : [];
+  const lines = events.map((e: unknown) => JSON.stringify(e).slice(0, 2000));
+  for (const l of lines) console.log('[voice]', l);
+  if (lines.length) fs.appendFile('data/voice-log.jsonl', lines.join('\n') + '\n', () => {});
+  res.json({ ok: true });
+});
+
 app.use('/api', routes);
 
 fs.mkdirSync('uploads', { recursive: true });
@@ -54,6 +64,7 @@ if (fs.existsSync('dist/index.html')) {
 }
 
 seedDemo();
+seedCatalog();
 
 const PORT = Number(process.env.PORT || 3001);
 app.listen(PORT, '0.0.0.0', () => console.log(`Server on port ${PORT}`));

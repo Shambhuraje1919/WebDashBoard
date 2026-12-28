@@ -5,7 +5,17 @@ import crypto from 'node:crypto';
 fs.mkdirSync('data', { recursive: true });
 
 function load<T>(file: string, d: T): T { return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : d; }
-function save(file: string, v: unknown) { fs.writeFileSync(file + '.tmp', JSON.stringify(v, null, 2)); fs.renameSync(file + '.tmp', file); }
+function save(file: string, v: unknown) {
+  const data = JSON.stringify(v, null, 2);
+  fs.writeFileSync(file + '.tmp', data);
+  // Windows / OneDrive can hold the file for a moment: retry, then write in place rather than crash.
+  for (let i = 0; i < 5; i++) {
+    try { fs.renameSync(file + '.tmp', file); return; }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EPERM' && (e as NodeJS.ErrnoException).code !== 'EBUSY') throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 30); }
+  }
+  fs.writeFileSync(file, data);
+  fs.rmSync(file + '.tmp', { force: true });
+}
 
 export function collection<T extends { id: string }>(name: string) {
   const file = `data/${name}.json`;

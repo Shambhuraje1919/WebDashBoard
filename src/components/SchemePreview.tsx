@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, AlertTriangle, Plus, X } from 'lucide-react';
 import { useStore } from '../utils/store';
 import { AutoInput, type Option } from './AutoInput';
-import { buildScheme, resolveProducts, type SchemeDraft } from '../domain/draft';
+import { buildScheme, resolveProducts, autoName as makeName, type SchemeDraft } from '../domain/draft';
 import type { Unit, PriceKind } from '../domain/types';
 
 const EMPTY = { products: [], prices: [], shops: [], suppliers: [] };
@@ -53,6 +53,7 @@ export function SchemePreview({ onSave, saving }: { onSave: (status: 'draft' | '
   useEffect(() => { const t = setTimeout(() => tick(x => x + 1), 1300); return () => clearTimeout(t); }, [flash]);
 
   const { blockers } = useMemo(() => buildScheme(d, catalog), [d, catalog]);
+  const empty = !Object.values(d).some(v => (Array.isArray(v) ? v.length : v != null && v !== ''));
   const resolved = useMemo(() => resolveProducts(d, catalog.products), [d, catalog]);
   const hot = (k: keyof SchemeDraft) => Date.now() - (flash[k] || 0) < 1200;
   const num = (v: string) => (v === '' ? undefined : Number(v));
@@ -73,21 +74,13 @@ export function SchemePreview({ onSave, saving }: { onSave: (status: 'draft' | '
     products: catalog.products.map(p => ({ label: p.name, value: p.id, hint: [p.category, p.type].filter(Boolean).join(' · ') })),
   }), [catalog]);
   // Suggest a name from what is already filled, so the owner rarely types one.
-  const autoName = useMemo(() => {
-    const first = pickedIds[0] ? catalog.products.find(p => p.id === pickedIds[0])?.brand : '';
-    const u = (x?: string, n?: number) => (x === 'CASE' ? (n === 1 ? 'case' : 'cases') : n === 1 ? 'bottle' : 'bottles');
-    let core = '';
-    if (d.kind === 'FREE_GOODS' && d.buy_qty && d.free_qty) core = `Buy ${d.buy_qty} ${u(d.buy_unit, d.buy_qty)} get ${d.free_qty} ${u(d.free_unit, d.free_qty)} free`;
-    if (d.kind === 'RATE' && d.slabs?.length) core = `Rate slabs from ${Math.min(...d.slabs.map(x => x.min_qty || 0))}`;
-    if (d.kind === 'TARGET' && d.levels?.length) core = `Target ${d.levels.map(l => l.target).join('/')}`;
-    return [first, core].filter(Boolean).join(': ');
-  }, [d, pickedIds, catalog]);
+  const autoName = useMemo(() => makeName(d, pickedIds, catalog), [d, pickedIds, catalog]);
 
   return (
     <section className="card preview">
       <header className="card-head">
         <h2>Live scheme</h2>
-        <span className={`pill ${blockers.length ? '' : 'pill-ok'}`}>{blockers.length ? `${blockers.length} to fill` : 'Ready to save'}</span>
+        <span className={`pill ${blockers.length ? '' : 'pill-ok'}`}>{empty ? 'Tap the orb and speak' : blockers.length ? `${blockers.length} still needed` : 'Ready to save'}</span>
       </header>
 
       <div className={`kind-tiles ${hot('kind') ? 'is-hot' : ''}`} role="radiogroup" aria-label="Scheme type">
@@ -194,7 +187,7 @@ export function SchemePreview({ onSave, saving }: { onSave: (status: 'draft' | '
         </>}
       </dl>
 
-      {!!blockers.length && (
+      {!!blockers.length && !empty && (
         <div className="needed" aria-label="Still needed">
           <span className="needed-label">Still needed</span>
           {blockers.map(b => <span key={b} className="need-chip" title={b}>{nice(b)}</span>)}
@@ -203,7 +196,7 @@ export function SchemePreview({ onSave, saving }: { onSave: (status: 'draft' | '
 
       <footer className="actions">
         <button className="btn ghost" onClick={reset}>Reset</button>
-        <button className="btn" disabled={!d.name || saving} onClick={() => onSave('draft')}>Save draft</button>
+        <button className="btn" disabled={!(d.name || autoName) || saving} onClick={() => onSave('draft')}>Save draft</button>
         <button className="btn primary" disabled={!!blockers.length || saving} onClick={() => onSave('active')}>{saving ? 'Saving…' : 'Save & activate'}</button>
       </footer>
     </section>
