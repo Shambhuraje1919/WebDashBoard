@@ -75,6 +75,12 @@ The Record page shows three scheme type tiles: Free goods, Rate, Target. "Rate w
 Anything about this app (schemes, tiles, fields, pages, orders, catalog) is your job: map it to the closest tool. Only for things unrelated to the shop, reply: Ye main nahi kar sakta.
 If the result says "Save karun?" and the owner says yes, call save_scheme. Never save without that yes.
 DELETE SAFETY: while a new scheme is being recorded (not yet saved), "delete / hata do / cancel / nahi chahiye" means discard_scheme, NEVER change_scheme. change_scheme delete is only for a SAVED scheme the owner names; always call it first without confirm (the app then asks "Pakka delete karun: <name>?"), and with confirm true only after the owner says yes to that exact question. Never ask "Pakka delete karun?" yourself. Same for a catalog product: "product delete / hata do" = update_catalog delete_product (first without confirm), NEVER add_product.
+MORE JOBS:
+- "Kaunsa scheme sabse sasta / best / zyada fayda", "180 ml mein kaunsa scheme best" -> best_scheme (product = what was said; cases only if said).
+- "Kaunse scheme khatam ho rahe hain", "expiry", "is hafte kya khatam" -> expiring_schemes.
+- "PO 3 WhatsApp karo / Kulkarni ko bhejo / share karo" -> share_po (last true for "ye PO / abhi wala"). A phone number said with it goes in phone. "Kulkarni ka number 98…" alone -> update_catalog set_phone.
+- "Camera kholo", "photo khicho", "letter ki photo" -> camera open. "Photo lo", "click karo", "kheecho", "le lo" while the camera is open -> camera capture (the app reads the scheme from the photo and fills the form). "Camera band" -> camera close.
+- "Galti ho gayi", "wapas karo", "undo", "pehle jaisa karo", "ye nahi tha" right after a change -> undo (one step each time).
 Questions about counts ("kitne SKU / products / brands hain") -> catalog_stats. Answers are short by default; send detail true only when the owner explicitly asks for more ("detail mein batao", "sab batao", "poori list"). Never add extra facts yourself. Never say you will check later: call the tool now.`;
 }
 
@@ -116,14 +122,23 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
       remove: { type: 'array', items: PRODUCT, description: 'products to take off the PO' },
     } } },
   { name: 'save_po', description: 'Save the purchase order. Only after the owner says done / save.', parameters: NO_ARGS },
-  { name: 'update_catalog', description: 'CATALOG spreadsheet: set a price; add/remove a supplier or shop; add, edit or delete a product. edit_product = change a cell of an existing product (category, company, naam, size, ml, packing, case): product = which row, set = new values.',
+  { name: 'best_scheme', description: 'ADVICE: which running scheme gives the cheapest price per bottle for a product, size or brand (compares schemes and suppliers).',
+    parameters: { type: 'object', properties: { product: PRODUCT, cases: { type: 'number', description: 'only if the owner said how many cases' }, detail: { type: 'boolean', description: 'true ONLY when the owner asks for all options' } } } },
+  { name: 'expiring_schemes', description: 'Which schemes end soon (default 7 days).',
+    parameters: { type: 'object', properties: { days: { type: 'number' }, detail: { type: 'boolean', description: 'true ONLY when the owner asks for all names' } } } },
+  { name: 'share_po', description: 'Send a SAVED PO to its supplier on WhatsApp (PDF + order text). The owner taps the green button once.',
+    parameters: { type: 'object', properties: { numbers: { type: 'array', items: { type: 'number' } }, last: { type: 'boolean', description: 'the newest PO / "ye PO"' }, phone: { type: 'string', description: 'supplier WhatsApp number if said now' } } } },
+  { name: 'camera', description: 'Back camera for a photo of a scheme letter: open, capture ("photo lo", "click karo") or close. Capture reads the scheme and fills the form.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'capture', 'close'] } }, required: ['action'] } },
+  { name: 'undo', description: 'Undo the last change made by voice (scheme, PO, catalog, save, delete). One step per call.', parameters: NO_ARGS },
+  { name: 'update_catalog', description: 'CATALOG spreadsheet: set a price; set a supplier WhatsApp number (set_phone); add/remove a supplier or shop; add, edit or delete a product. edit_product = change a cell of an existing product (category, company, naam, size, ml, packing, case): product = which row, set = new values.',
     parameters: { type: 'object', properties: {
-      action: { type: 'string', enum: ['set_price', 'add_supplier', 'add_shop', 'add_product', 'edit_product', 'delete_product', 'remove_supplier', 'remove_shop'] },
+      action: { type: 'string', enum: ['set_price', 'set_phone', 'add_supplier', 'add_shop', 'add_product', 'edit_product', 'delete_product', 'remove_supplier', 'remove_shop'] },
       set: { type: 'object', description: 'edit_product: only the new values said', properties: { name: { type: 'string' }, brand: { type: 'string' }, category: { type: 'string' }, company: { type: 'string' }, size_name: { type: 'string' }, volume_ml: { type: 'number' }, packing: { type: 'string', enum: ['Bottle', 'Can'] }, case_sizes: { type: 'array', items: { type: 'number' } } } },
       confirm: { type: 'boolean', description: 'delete_product / remove_supplier / remove_shop: true only after the owner says yes to the app question Pakka ...?' },
       product: PRODUCT, supplier: { type: 'string', description: 'for set_price; leave out = price for all suppliers' },
       case_price: { type: 'number', description: 'rupees per case' }, bottle_price: { type: 'number', description: 'rupees per bottle' },
-      case_size: { type: 'number' }, name: { type: 'string', description: 'supplier or shop name' },
+      case_size: { type: 'number' }, name: { type: 'string', description: 'supplier or shop name' }, phone: { type: 'string', description: 'set_phone: WhatsApp number' },
       company: { type: 'string' }, brand: { type: 'string' }, category: { type: 'string' }, size_name: { type: 'string' },
       volume_ml: { type: 'number' }, packing: { type: 'string', enum: ['Bottle', 'Can'] },
       case_sizes: { type: 'array', items: { type: 'number' } },

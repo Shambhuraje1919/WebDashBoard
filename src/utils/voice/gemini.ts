@@ -1,5 +1,6 @@
 // Gemini Live over WebSocket, browser ↔ Google directly with a single-use ephemeral token.
 // In: mic → AudioWorklet → 16 kHz PCM16, 20 ms chunks. Out: 24 kHz PCM16, scheduled gaplessly.
+import { greetingNote } from '../alerts';
 import { GoogleGenAI, type LiveServerMessage, type Session } from '@google/genai';
 import { useStore } from '../store';
 import { runTool } from './tools';
@@ -89,7 +90,7 @@ export class GeminiVoice implements Driver {
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    this.note(this.resumeNote ?? 'Say exactly: "Haan ji, boliye?" Nothing else.', true);
+    this.note(this.resumeNote ?? greetingNote(), true);
   }
 
   stop() {

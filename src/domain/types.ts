@@ -29,8 +29,9 @@ export interface Price {
   case_paise: number | null;  // not bottle × case size (Part 1)
 }
 
-export interface Shop { id: string; name: string }
-export interface Supplier { id: string; name: string }
+export interface Shop { id: string; name: string; phone?: string }
+/** phone: WhatsApp number with country code (digits only), for sending POs. */
+export interface Supplier { id: string; name: string; phone?: string }
 
 export type Unit = 'UNIT' | 'CASE';
 export type PriceKind = 'FIXED_PRICE' | 'PERCENT_OFF' | 'AMOUNT_OFF';

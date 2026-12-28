@@ -1,4 +1,5 @@
 // OpenAI Realtime over WebRTC: browser ↔ OpenAI, nothing of ours in the audio path.
+import { greetingNote } from '../alerts';
 import { useStore } from '../store';
 import { runTool } from './tools';
 import { rms, freq, type Driver, type VoiceSession } from './types';
@@ -44,7 +45,7 @@ export class OpenAIVoice implements Driver {
     await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
     await opened;
     useStore.getState().setVoice('idle');
-    this.send({ type: 'response.create', response: { instructions: this.resumeNote ?? 'Say exactly: "Haan ji, boliye?" Nothing else.' } });
+    this.send({ type: 'response.create', response: { instructions: this.resumeNote ?? greetingNote() } });
   }
 
   stop() {

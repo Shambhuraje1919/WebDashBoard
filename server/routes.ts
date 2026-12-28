@@ -37,8 +37,27 @@ routes.put('/prices', (req, res) => {
   res.json(prices.get(row.id) ? prices.update(row.id, row) : prices.insert(row));
 });
 
+/** WhatsApp needs digits with country code: 10-digit Indian numbers get 91. */
+const cleanPhone = (v: unknown) => { const d = String(v ?? '').replace(/\D/g, '').replace(/^0+/, ''); return d.length === 10 ? `91${d}` : d; };
+
+// Undo: put back a row exactly as it was (same id, so prices and schemes that point to it keep working).
+const RESTORE = { products, schemes, suppliers, shops, prices } as const;
+routes.post('/restore/:col', (req, res) => {
+  const col = RESTORE[req.params.col as keyof typeof RESTORE] as unknown as { get(id: string): unknown; insert(v: object): unknown; update(id: string, v: object): unknown };
+  const row = req.body;
+  if (!col || !row?.id) return bad(res, 'collection and row with id required');
+  res.json(col.get(row.id) ? col.update(row.id, row) : col.insert(row));
+});
+
 for (const [path, col] of [['shops', shops], ['suppliers', suppliers]] as const) {
-  routes.post(`/${path}`, (req, res) => (req.body?.name ? res.json(col.insert({ name: String(req.body.name).trim() })) : bad(res, 'name required')));
+  routes.post(`/${path}`, (req, res) => (req.body?.name ? res.json(col.insert({ name: String(req.body.name).trim(), ...(req.body.phone ? { phone: cleanPhone(req.body.phone) } : {}) })) : bad(res, 'name required')));
+  routes.patch(`/${path}/:id`, (req, res) => {
+    if (!col.get(req.params.id)) return bad(res, 'not found', 404);
+    const patch: { name?: string; phone?: string } = {};
+    if (req.body?.name) patch.name = String(req.body.name).trim();
+    if (req.body?.phone !== undefined) patch.phone = cleanPhone(req.body.phone);
+    res.json(col.update(req.params.id, patch));
+  });
   routes.delete(`/${path}/:id`, (req, res) => { col.remove(req.params.id); res.json({ ok: true }); });
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, Sparkles, AlertTriangle, FolderOpen, FileDown, Lightbulb } from 'lucide-react';
+import { Plus, Trash2, Sparkles, AlertTriangle, FolderOpen, FileDown, Lightbulb, MessageCircle } from 'lucide-react';
+import { openShare } from '../utils/voice/extraTools';
 import { downloadPOPdf } from '../utils/poPdf';
 import { useStore, newLine, emptyPO } from '../utils/store';
 import { AutoInput, type Option } from '../components/AutoInput';
@@ -263,6 +264,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
                         supplier: catalog.suppliers.find(s => s.id === po.supplier_id)?.name ?? po.supplier_id,
                       }).catch(() => toast('Could not make the PDF'))}><FileDown size={16} /></button>
                       <button className="icon-btn" aria-label="Open" title="Open" onClick={() => open(po)}><FolderOpen size={16} /></button>
+                      <button className="icon-btn wa" aria-label="Send on WhatsApp" title="WhatsApp" onClick={() => openShare(po)}><MessageCircle size={16} /></button>
                     </td>
                   </tr>
                 );

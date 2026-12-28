@@ -63,6 +63,7 @@ export const sfx = {
   heard: () => play(() => note(1175, 0, 0.09, 0.022)),                                       // owner finished talking
   done: () => play(() => { note(1047, 0, 0.14, 0.03); note(1568, 0.06, 0.22, 0.022); }),     // something was filled / saved
   error: () => play(() => note(294, 0, 0.3, 0.04, 'triangle')),
+  shutter: () => play(() => { click(0.12); setTimeout(() => { try { click(0.09); } catch { /* */ } }, 80); }), // camera
   key: () => play(() => { const n = performance.now(); if (n - lastKey > 38) { lastKey = n; click(); } }),
 };
 

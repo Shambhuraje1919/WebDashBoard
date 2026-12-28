@@ -48,7 +48,7 @@ export const api = {
     post('/api/schemes', { draft, status, documents }).then(r => j<Scheme>(r)),
   setSchemeStatus: (id: string, status: 'draft' | 'active') =>
     req(`/api/schemes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) }).then(r => j<Scheme>(r)),
-  patchScheme: (id: string, patch: { status?: 'draft' | 'active'; start_date?: string; end_date?: string }) =>
+  patchScheme: (id: string, patch: { status?: 'draft' | 'active'; start_date?: string; end_date?: string; given_by?: string; given_by_kind?: 'company' | 'supplier' }) =>
     req(`/api/schemes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(r => j<Scheme>(r)),
   removeScheme: (id: string) => req(`/api/schemes/${id}`, { method: 'DELETE' }).then(r => j(r)),
   extract: (file: File) => {
@@ -65,6 +65,9 @@ export const api = {
   removeProduct: (id: string) => req(`/api/products/${id}`, { method: 'DELETE' }).then(r => j(r)),
   savePrice: (p: Omit<Price, 'id'>) => req('/api/prices', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(r => j<Price>(r)),
   addNamed: (kind: 'shops' | 'suppliers', name: string) => post(`/api/${kind}`, { name }).then(r => j<Shop | Supplier>(r)),
+  patchNamed: (kind: 'shops' | 'suppliers', id: string, patch: { name?: string; phone?: string }) =>
+    req(`/api/${kind}/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(r => j<Shop | Supplier>(r)),
+  restore: (col: 'products' | 'schemes' | 'suppliers' | 'shops' | 'prices', row: object) => post(`/api/restore/${col}`, row).then(r => j(r)),
   removeNamed: (kind: 'shops' | 'suppliers', id: string) => req(`/api/${kind}/${id}`, { method: 'DELETE' }).then(r => j(r)),
 };
 

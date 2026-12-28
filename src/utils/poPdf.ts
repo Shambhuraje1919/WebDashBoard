@@ -14,6 +14,17 @@ interface SnapLine {
 
 /** Downloads a saved PO as PDF, from the snapshot taken at save time (what was actually agreed). */
 export async function downloadPOPdf(po: PO, names: { shop: string; supplier: string }) {
+  const { doc, filename } = await buildPOPdf(po, names);
+  doc.save(filename);
+}
+
+/** The PO as a PDF File (for WhatsApp / share sheet). */
+export async function poPdfFile(po: PO, names: { shop: string; supplier: string }) {
+  const { doc, filename } = await buildPOPdf(po, names);
+  return new File([doc.output('blob')], filename, { type: 'application/pdf' });
+}
+
+async function buildPOPdf(po: PO, names: { shop: string; supplier: string }) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const snap = (po.snapshot?.lines ?? []) as SnapLine[];
@@ -21,7 +32,7 @@ export async function downloadPOPdf(po: PO, names: { shop: string; supplier: str
 
   doc.setFont('helvetica', 'bold').setFontSize(18).text('Purchase Order', 14, 18);
   doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(100);
-  doc.text(`PO ${po.id.slice(0, 8).toUpperCase()}`, W - 14, 18, { align: 'right' });
+  doc.text(po.no ? `PO ${po.no}` : `PO ${po.id.slice(0, 8).toUpperCase()}`, W - 14, 18, { align: 'right' });
 
   doc.setTextColor(20).setFontSize(10);
   const meta: [string, string][] = [['Date', po.po_date], ['Shop', names.shop], ['Supplier', names.supplier]];
@@ -59,5 +70,5 @@ export async function downloadPOPdf(po: PO, names: { shop: string; supplier: str
   if (saved) doc.text(`Scheme benefit on this order: ${rs(saved)}`, 14, y);
   doc.text(`Prices and scheme terms as at ${new Date(String(po.snapshot?.at ?? po.created_at ?? Date.now())).toLocaleString('en-IN')}.`, 14, y + 6);
 
-  doc.save(`PO-${po.no ?? ''}_${po.po_date}_${names.supplier.replace(/[^\w]+/g, '-')}.pdf`);
+  return { doc, filename: `PO-${po.no ?? ''}_${po.po_date}_${names.supplier.replace(/[^\w]+/g, '-')}.pdf` };
 }

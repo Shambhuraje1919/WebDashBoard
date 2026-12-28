@@ -6,6 +6,9 @@ import { PurchaseOrder } from './screens/PurchaseOrder';
 import { Catalog } from './screens/Catalog';
 import { Login } from './screens/Login';
 import { VoiceDock } from './components/VoiceDock';
+import { CameraSheet } from './components/CameraSheet';
+import { ShareSheet } from './components/ShareSheet';
+import { ExpiryBanner } from './components/ExpiryBanner';
 import { useStore, type Screen } from './utils/store';
 import { auth, refreshData, type User } from './utils/api';
 import { rt } from './utils/realtime';
@@ -81,6 +84,7 @@ export default function App() {
           </div>
         </header>
         <main className="content">
+          <ExpiryBanner />
           {/* Keep Record mounted so a live voice session survives switching tabs */}
           <div hidden={screen !== 'create'}><CreateScheme toast={say} /></div>
           {screen === 'schemes' && <Schemes toast={say} />}
@@ -89,6 +93,8 @@ export default function App() {
         </main>
       </div>
       {screen !== 'create' && <VoiceDock />}
+      <CameraSheet />
+      <ShareSheet />
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

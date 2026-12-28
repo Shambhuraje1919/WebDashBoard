@@ -7,6 +7,8 @@ import { poCtx, readyLines } from '../po';
 import { snapshot, animate } from './typeFx';
 import { sfx } from './sfx';
 import { downloadPOPdf } from '../poPdf';
+import { pushUndo } from './undo';
+import { extraTool, EXTRA_ACTIVITY } from './extraTools';
 import { CATEGORIES, type Product, type Scheme, type Packing } from '../../domain/types';
 
 // Every tool answers with `say`: the exact short line the model speaks. Keeps talk minimal and fast.
@@ -94,6 +96,7 @@ async function changeScheme(a: { query?: string; action?: 'pause' | 'activate' |
       if (!a.confirm || pendingDelete !== s.id) { pendingDelete = s.id; return { ok: false, say: `Pakka delete karun: ${s.name}?` }; }
       pendingDelete = null;
       await api.removeScheme(s.id);
+      pushUndo(`${s.name} delete`, () => api.restore('schemes', s));
       await refreshData();
       return { ok: true, say: `${s.name} delete ho gaya.` };
     }
@@ -104,6 +107,8 @@ async function changeScheme(a: { query?: string; action?: 'pause' | 'activate' |
     if (a.action === 'activate') patch.status = 'active';
     if (!Object.keys(patch).length) return { ok: false, say: `${s.name} mein kya badalna hai?` };
     await api.patchScheme(s.id, patch);
+    const prev = Object.fromEntries(Object.keys(patch).map(k => [k, (s as any)[k]]));
+    pushUndo(`${s.name} ka badlav`, () => api.patchScheme(s.id, prev));
     await refreshData();
     const what = [patch.start_date && `${day(patch.start_date)} se`, patch.end_date && `${day(patch.end_date)} tak`,
       patch.status === 'draft' && 'band kiya', patch.status === 'active' && 'chalu kiya'].filter(Boolean).join(', ');
@@ -122,6 +127,8 @@ function updatePO(a: { supplier?: string; shop?: string; date?: string; lines?: 
   const c = cat();
   const asks: string[] = [];
   const patch: Partial<PODraft> = {};
+  const prevPO = st.po;
+  pushUndo('PO ki pichli baat', () => useStore.getState().setPO(prevPO));
   if (!st.po.lines.some(l => l.product_id)) { said.supplier = false; said.shop = false; }
 
   if (a.supplier) {
@@ -275,7 +282,14 @@ async function savePO(): Promise<Result> {
   const errs = validatePO(st.schemes, ctx);
   if (errs.length) return { ok: false, errors: errs, say: errs[0] };
   try {
-    await api.savePO({ shop_id: po.shop, supplier_id: po.supplier, po_date: po.date, lines: ready }, po.editing ?? undefined);
+    const old = po.editing ? (await api.pos()).find(x => x.id === po.editing) : undefined;
+    const saved = await api.savePO({ shop_id: po.shop, supplier_id: po.supplier, po_date: po.date, lines: ready }, po.editing ?? undefined);
+    pushUndo(`PO ${saved.no ?? ''} save`.replace('  ', ' '), async () => {
+      if (old) await api.savePO({ shop_id: old.shop_id, supplier_id: old.supplier_id, po_date: old.po_date, lines: old.lines }, old.id);
+      else await api.removePO(saved.id);
+      useStore.getState().setPO(po);
+      useStore.getState().bumpPOSaved();
+    });
     let total = 0;
     const noPrice: string[] = [];
     for (const l of ready) {
@@ -297,10 +311,10 @@ async function savePO(): Promise<Result> {
 
 // ---------- catalogue ----------
 interface CatalogIn {
-  action?: 'set_price' | 'add_supplier' | 'add_shop' | 'add_product' | 'delete_product' | 'edit_product' | 'remove_supplier' | 'remove_shop';
+  action?: 'set_price' | 'set_phone' | 'add_supplier' | 'add_shop' | 'add_product' | 'delete_product' | 'edit_product' | 'remove_supplier' | 'remove_shop';
   set?: { name?: string; brand?: string; category?: string; company?: string; size_name?: string; volume_ml?: number; packing?: string; case_sizes?: number[] };
   product?: ProductDesc; supplier?: string; case_price?: number; bottle_price?: number; case_size?: number;
-  name?: string; company?: string; brand?: string; category?: string; size_name?: string; volume_ml?: number; packing?: Packing; case_sizes?: number[];
+  name?: string; phone?: string; company?: string; brand?: string; category?: string; size_name?: string; volume_ml?: number; packing?: Packing; case_sizes?: number[];
   confirm_new?: boolean; confirm?: boolean;
 }
 let pending: CatalogIn = {}; // product being added over several turns
@@ -312,9 +326,24 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       const kind = a.action === 'add_supplier' ? 'suppliers' : 'shops';
       if (!a.name) return { ok: false, say: 'Naam boliye?' };
       if (findNamed(kind === 'suppliers' ? c.suppliers : c.shops, a.name)?.name.toLowerCase() === a.name.toLowerCase()) return { ok: true, say: `${a.name} pehle se hai.` };
-      await api.addNamed(kind, a.name.trim());
+      const made = await api.addNamed(kind, a.name.trim());
+      pushUndo(`${a.name} add`, () => api.removeNamed(kind, made.id));
       await refreshData();
       return { ok: true, say: `${a.name} add ho gaya.` };
+    }
+    if (a.action === 'set_phone') {
+      // "Kulkarni ka number 98…": WhatsApp number of a supplier (or shop), for sending POs.
+      const isShop = !!a.name && !findNamed(c.suppliers, a.name) && !!findNamed(c.shops, a.name);
+      const kind = isShop ? 'shops' : 'suppliers';
+      const m = pickNamed(c[kind], a.name ?? '');
+      if (m.length !== 1) return { ok: false, say: choose(m.length ? 'Kiska number' : 'Kis supplier ka number', m.length ? m : c.suppliers) };
+      const digits = String(a.phone ?? '').replace(/\D/g, '');
+      if (digits.length < 10) return { ok: false, say: `${m[0].name} ka poora 10 digit number boliye?` };
+      const before = m[0];
+      await api.patchNamed(kind, before.id, { phone: digits });
+      pushUndo(`${before.name} ka number`, () => api.patchNamed(kind, before.id, { phone: (before as { phone?: string }).phone ?? '' }));
+      await refreshData();
+      return { ok: true, say: `${before.name} ka number save: ${digits.slice(-10).replace(/(\d{5})(\d{5})/, '$1 $2')}.` };
     }
     if (a.action === 'remove_supplier' || a.action === 'remove_shop') {
       const kind = a.action === 'remove_supplier' ? 'suppliers' : 'shops';
@@ -324,6 +353,7 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       if (!a.confirm || pendingProductDelete !== x.id) { pendingProductDelete = x.id; return { ok: false, say: `Pakka hataun: ${x.name}?` }; }
       pendingProductDelete = null;
       await api.removeNamed(kind, x.id);
+      pushUndo(`${x.name} hatana`, () => api.restore(kind, x));
       await refreshData();
       return { ok: true, say: `${x.name} hata diya.` };
     }
@@ -348,6 +378,7 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       if (!said.length) return { ok: false, say: `${short(p)} mein kya badalna hai?` };
       const { id, ...body } = next;
       await api.saveProduct(body, id);
+      pushUndo(`${short(p)} ka badlav`, () => api.restore('products', p));
       await refreshData();
       return { ok: true, say: `${short(next)}: ${said.join(', ')} kar diya.` };
     }
@@ -361,6 +392,7 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       if (!a.confirm || pendingProductDelete !== p.id) { pendingProductDelete = p.id; return { ok: false, say: `Pakka delete karun: ${p.name}?` }; }
       pendingProductDelete = null;
       await api.removeProduct(p.id);
+      pushUndo(`${p.name} delete`, () => api.restore('products', p));
       await refreshData();
       return { ok: true, say: `${p.name} catalog se hata diya.` };
     }
@@ -380,11 +412,13 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       if (!p.case_sizes.includes(case_size)) {
         const { id, ...rest } = p as Product & { id: string };
         await api.saveProduct({ ...rest, case_sizes: [case_size, ...p.case_sizes] }, id);
+        pushUndo(`${short(p)} ka case size`, () => api.restore('products', p));
         await refreshData();
         caseNote = `${short(p)} ka case ab ${case_size} ka. `;
       }
       if (a.case_price == null && a.bottle_price == null) return { ok: !!caseNote, say: `${caseNote}Case ka rate kitna?` };
       const cur = c.prices.find(x => x.product_id === p.id && x.supplier_id === supplier_id && x.case_size === case_size);
+      pushUndo(`${short(p)} ka rate`, () => api.savePrice(cur ?? { product_id: p.id, supplier_id, case_size, case_paise: null, bottle_paise: null }));
       await api.savePrice({ product_id: p.id, supplier_id, case_size,
         case_paise: a.case_price != null ? Math.round(Number(a.case_price) * 100) : cur?.case_paise ?? null,
         bottle_paise: a.bottle_price != null ? Math.round(Number(a.bottle_price) * 100) : cur?.bottle_paise ?? null });
@@ -415,7 +449,8 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       const size_name = n.size_name ?? (SPIRIT ? ({ 90: 'Nip', 180: 'Quarter', 375: 'Pint', 750: 'Full', 1000: 'Litre' } as Record<number, string>)[ml] ?? null : null);
       const cases = n.case_sizes?.length ? n.case_sizes.map(Number) : [ml <= 100 ? 96 : ml <= 200 ? 48 : ml <= 500 ? 24 : ml <= 750 ? 12 : 9];
       const name = `${brand}${size_name ? ` ${size_name}` : ''} ${ml} ml${category === 'Beer' || packing === 'Can' ? ` ${packing}` : ''}`;
-      await api.saveProduct({ brand, category, company: n.company ?? '', name, size_name, volume_ml: ml, packing, type: null, case_sizes: cases, sku: '' });
+      const made = await api.saveProduct({ brand, category, company: n.company ?? '', name, size_name, volume_ml: ml, packing, type: null, case_sizes: cases, sku: '' });
+      pushUndo(`${name} add`, () => api.removeProduct(made.id));
       pending = {};
       await refreshData();
       return { ok: true, say: `${name} add ho gaya, case ${cases[0]} ka.` };
@@ -487,7 +522,7 @@ const ACTIVITY: Record<string, string> = {
   update_scheme: 'Scheme bhar raha hai…', save_scheme: 'Save kar raha hai…', discard_scheme: 'Hata raha hai…',
   update_po: 'PO bana raha hai…', save_po: 'PO save kar raha hai…', po_action: 'PO nikal raha hai…', update_catalog: 'Catalog badal raha hai…',
   set_price: 'Rate likh raha hai…', find_schemes: 'Schemes dhoondh raha hai…', change_scheme: 'Scheme badal raha hai…',
-  catalog_stats: 'Gin raha hai…', show_page: 'Page khol raha hai…',
+  catalog_stats: 'Gin raha hai…', show_page: 'Page khol raha hai…', ...EXTRA_ACTIVITY,
 };
 
 async function runToolInner(name: string, args: any, onSave: (() => Promise<string>) | null): Promise<Result> {
@@ -495,6 +530,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
   try {
     switch (name) {
       case 'update_scheme': {
+        { const prev = st.draft; pushUndo('scheme ki pichli baat', () => useStore.setState({ draft: prev })); }
         // "Company ne diya" / "supplier ne diya" without a name: fill the real one, or ask.
         const g = args?.fields?.given_by;
         if (g && ['company', 'kampani', 'kampni', 'supplier', 'distributor'].includes(norm(g))) {
@@ -529,13 +565,16 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
         const s = schemeStatus();
         if (s.missing.length) return { ok: false, ...s };
         if (!onSave) return { ok: false, error: 'Record page is closed; nothing saved', say: 'Save nahi hua, Record page kholiye.' };
+        const prevDraft = st.draft, prevDocs = st.documents;
         const id = await onSave();
         lastSaved = id;
+        pushUndo('scheme save', async () => { await api.removeScheme(id); useStore.setState({ draft: prevDraft, documents: prevDocs }); });
         return { ok: true, id, say: 'Saved. Aur kuch?' };
       }
       case 'discard_scheme': {
         // Throw away the unsaved scheme being recorded. Never touches saved schemes.
         const had = Object.keys(st.draft).length > 0;
+        if (had) { const prev = st.draft, docs = st.documents; pushUndo('naya scheme hatana', () => useStore.setState({ draft: prev, documents: docs })); }
         useStore.setState({ draft: {}, flash: {}, documents: [] });
         return { ok: true, say: had ? 'Theek, ye naya scheme hata diya. Aur kuch?' : 'Abhi koi naya scheme nahi chal raha. Aur kuch?' };
       }
@@ -565,7 +604,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
       case 'save_po': return await savePO();
       case 'po_action': return await poAction(args ?? {});
       case 'update_catalog': return await updateCatalog(args ?? {});
-      default: return { ok: false, error: 'unknown tool' };
+      default: return (await extraTool(name, args ?? {})) ?? { ok: false, error: 'unknown tool' };
     }
   } catch (e) {
     return { ok: false, error: (e as Error).message, say: `Nahi ho paya: ${(e as Error).message}` };

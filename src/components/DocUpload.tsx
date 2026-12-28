@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Paperclip, Check, AlertCircle, Loader2 } from 'lucide-react';
-import { api } from '../utils/api';
+import { Paperclip, Check, AlertCircle, Loader2, Camera } from 'lucide-react';
+import { readSchemeFile, describeFields } from '../utils/schemeDoc';
 import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
 
@@ -16,12 +16,9 @@ export function DocUpload() {
       setItems(s => [...s, { name: f.name, state: 'busy' }]);
       const upd = (p: Partial<Item>) => setItems(s => s.map(i => (i.name === f.name ? { ...i, ...p } : i)));
       try {
-        const { fields, document } = await api.extract(f);
-        const st = useStore.getState();
-        st.setDraft(fields);
-        st.addDoc(document);
-        upd({ state: 'ok' });
-        rt.note(`Document "${f.name}" se ye scheme details mili aur form me bhar di: ${JSON.stringify(fields)}. Sirf missing cheezein poochho.`);
+        const fields = await readSchemeFile(f);
+        upd({ state: 'ok', msg: describeFields(fields) || undefined });
+        if (rt.connected) rt.note(`Document "${f.name}" se ye scheme details mili aur form me bhar di: ${JSON.stringify(fields)}. Sirf missing cheezein poochho.`);
       } catch (e) {
         upd({ state: 'err', msg: (e as Error).message });
       }
@@ -29,7 +26,10 @@ export function DocUpload() {
   }
 
   return (
-    <div>
+    <div className="doc-actions">
+      <button className="drop cam" onClick={() => useStore.setState({ camera: 'on' })}>
+        <Camera size={18} /> Photo khicho <span className="muted small">scheme letter</span>
+      </button>
       <button
         className={`drop ${drag ? 'is-drag' : ''}`}
         onClick={() => input.current?.click()}
@@ -37,9 +37,9 @@ export function DocUpload() {
         onDragLeave={() => setDrag(false)}
         onDrop={e => { e.preventDefault(); setDrag(false); handle(e.dataTransfer.files); }}
       >
-        <Paperclip size={16} /> Upload scheme docs <span className="muted small">PDF, DOCX, TXT</span>
+        <Paperclip size={16} /> Upload scheme docs <span className="muted small">PDF, photo, DOCX</span>
       </button>
-      <input ref={input} type="file" hidden multiple accept=".pdf,.docx,.txt" onChange={e => { handle(e.target.files); e.target.value = ''; }} />
+      <input ref={input} type="file" hidden multiple accept=".pdf,.docx,.txt,image/*" onChange={e => { handle(e.target.files); e.target.value = ''; }} />
       {!!items.length && (
         <ul className="docs">
           {items.map(i => (
@@ -48,7 +48,7 @@ export function DocUpload() {
               {i.state === 'ok' && <Check size={14} className="ok" />}
               {i.state === 'err' && <AlertCircle size={14} className="err" />}
               <span>{i.name}</span>
-              {i.msg && <span className="err small"> — {i.msg}</span>}
+              {i.msg && <span className={`${i.state === 'err' ? 'err' : 'muted'} small`}> — {i.msg}</span>}
             </li>
           ))}
         </ul>

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { SchemeDraft, Catalog } from '../domain/draft';
-import type { Scheme, POLine } from '../domain/types';
+import type { Scheme, POLine, PO } from '../domain/types';
 import type { Settings } from '../domain/settings';
 
 export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
@@ -22,7 +22,12 @@ export const newLine = (): POLine => ({ key: String(seq++), product_id: '', case
 export const today = () => new Date().toISOString().slice(0, 10);
 export const emptyPO = (): PODraft => ({ editing: null, shop: '', supplier: '', date: today(), lines: [newLine()], texts: {} });
 
+/** A saved PO waiting for the owner's tap on "WhatsApp pe bhejo" (browsers need a tap to share). */
+export interface ShareReq { po: PO; names: { shop: string; supplier: string }; phone?: string; text: string }
+
 interface S {
+  share: ShareReq | null;
+  camera: 'off' | 'on' | 'reading';
   screen: Screen;
   go: (s: Screen) => void;
   po: PODraft;
@@ -59,6 +64,8 @@ export const useStore = create<S>(set => ({
   go: screen => { sessionStorage.setItem('screen', screen); set({ screen }); },
   po: emptyPO(),
   setPO: p => set(s => ({ po: { ...s.po, ...(typeof p === 'function' ? p(s.po) : p) } })),
+  share: null,
+  camera: 'off',
   schemeQuery: '',
   activity: null,
   poSavedTick: 0,

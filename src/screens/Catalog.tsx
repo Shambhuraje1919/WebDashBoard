@@ -179,12 +179,13 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
 
           {(tab === 'Shops' || tab === 'Suppliers') && (
             <table>
-              <thead><tr><th className="sr">Sr. no</th><th className="wide">{tab === 'Shops' ? 'SHOP NAME' : 'SUPPLIER NAME'}</th><th className="act" /></tr></thead>
+              <thead><tr><th className="sr">Sr. no</th><th className="wide">{tab === 'Shops' ? 'SHOP NAME' : 'SUPPLIER NAME'}</th>{kind === 'suppliers' && <th>WHATSAPP NO.</th>}<th className="act" /></tr></thead>
               <tbody>
                 {catalog[kind].map((x, i) => (
                   <tr key={x.id}>
                     <td className="sr">{i + 1}</td>
                     <td className="ro">{x.name}</td>
+                    {kind === 'suppliers' && <td><Cell r={i} c="phone" value={(x as { phone?: string }).phone ?? ''} placeholder="98xxxxxxxx" onSave={v => run(api.patchNamed(kind, x.id, { phone: v }))} /></td>}
                     <td className="act"><button className="icon-btn" aria-label={`Remove ${x.name}`} onClick={() => confirm(`Remove ${x.name}?`) && run(api.removeNamed(kind, x.id))}><Trash2 size={15} /></button></td>
                   </tr>
                 ))}
@@ -194,6 +195,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                     <tr key={`new-${k}-${catalog[kind].length}`} className="blank">
                       <td className="sr">{r + 1}</td>
                       <td><Cell r={r} c="name" value="" placeholder={k === 0 ? `New ${tab === 'Shops' ? 'shop' : 'supplier'}…` : ''} onSave={v => v && run(api.addNamed(kind, v))} /></td>
+                      {kind === 'suppliers' && <td />}
                       <td className="act" />
                     </tr>
                   );

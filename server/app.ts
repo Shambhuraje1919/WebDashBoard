@@ -59,7 +59,7 @@ app.post('/api/voice/log', (req, res) => {
 app.use('/api', routes);
 
 fs.mkdirSync('uploads', { recursive: true });
-const upload = multer({ dest: 'uploads/', limits: { fileSize: 10 * 1024 * 1024 } });
+const upload = multer({ dest: 'uploads/', limits: { fileSize: 15 * 1024 * 1024 } });
 app.post('/api/schemes/extract', upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file required' });
   try {
