@@ -59,5 +59,5 @@ export async function downloadPOPdf(po: PO, names: { shop: string; supplier: str
   if (saved) doc.text(`Scheme benefit on this order: ${rs(saved)}`, 14, y);
   doc.text(`Prices and scheme terms as at ${new Date(String(po.snapshot?.at ?? po.created_at ?? Date.now())).toLocaleString('en-IN')}.`, 14, y + 6);
 
-  doc.save(`PO_${po.po_date}_${names.supplier.replace(/[^\w]+/g, '-')}.pdf`);
+  doc.save(`PO-${po.no ?? ''}_${po.po_date}_${names.supplier.replace(/[^\w]+/g, '-')}.pdf`);
 }

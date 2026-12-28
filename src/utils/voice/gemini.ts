@@ -3,11 +3,15 @@
 import { GoogleGenAI, type LiveServerMessage, type Session } from '@google/genai';
 import { useStore } from '../store';
 import { runTool } from './tools';
-import { rms, type Driver, type VoiceSession } from './types';
+import { rms, freq, type Driver, type VoiceSession } from './types';
 import { vlog, vlogFlush, vlogStart } from './log';
 
 const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
 const ECHO_RMS = 0.08;   // while the assistant talks, only louder (direct) speech gets through
+const BARGE_RMS = 0.12;  // this loud for ~3 chunks while she talks = the owner is interrupting
+
+/** Transcription sometimes comes back in a stray script; the audio itself is fine. Keep Latin text only. */
+const clean = (t: string) => t.replace(/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}₹]/gu, '').replace(/\s+/g, ' ').trim();
 
 export class GeminiVoice implements Driver {
   private session: Session | null = null;
@@ -24,7 +28,25 @@ export class GeminiVoice implements Driver {
   private inText = '';
   private outText = '';
   private closed = false;
+  private loudRun = 0;
+  private turnOpen = false;  // the assistant's current reply is still arriving
+  private muted = false;     // owner stopped her: drop the rest of this reply's audio
+
+  /** Stop her talking now (tap or talking over her). The call stays on. */
+  interrupt(by: 'tap' | 'voice' = 'tap') {
+    if (!this.sources.size && !this.turnOpen) return;
+    vlog('interrupt', { by, aiSoFar: this.outText.trim() });
+    if (this.turnOpen) this.muted = true;
+    // Caption what was actually heard, now (the rest of her reply is dropped).
+    const heard = clean(this.outText);
+    if (heard) { useStore.getState().addLine({ who: 'ai', text: heard + ' …' }); vlog('ai', { text: this.outText.trim() + ' …', cut: true }); }
+    this.outText = '';
+    this.flushPlayback();
+    this.waitingFirstAudio = true;
+    useStore.getState().setVoice('listening');
+  }
   onDrop: ((msg: string) => void) | null = null;
+  resumeNote?: string;
 
   constructor(private ctx: AudioContext, private onSave: () => (() => Promise<string>) | null) {}
 
@@ -67,7 +89,7 @@ export class GeminiVoice implements Driver {
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    this.note('Say exactly: "Haan ji, boliye?" Nothing else.', true);
+    this.note(this.resumeNote ?? 'Say exactly: "Haan ji, boliye?" Nothing else.', true);
   }
 
   stop() {
@@ -80,6 +102,10 @@ export class GeminiVoice implements Driver {
     this.outGain?.disconnect();
     try { this.session?.close(); } catch { /* already closed */ }
     this.session = null;
+  }
+
+  bands(n: number) {
+    return freq(useStore.getState().voice === 'speaking' ? this.outAn : this.micAn, n);
   }
 
   level() {
@@ -103,9 +129,14 @@ export class GeminiVoice implements Driver {
     // model "hears itself". Send silence then, unless the owner is clearly louder (barge-in still works).
     const playing = this.sources.size > 0 || this.ctx.currentTime < this.nextTime + 0.3;
     if (playing && level < ECHO_RMS) {
+      this.loudRun = 0;
       this.session.sendRealtimeInput({ audio: { data: toB64(new Uint8Array(ab.byteLength)), mimeType: 'audio/pcm;rate=16000' } });
       return;
     }
+    // Owner talks over the assistant, clearly and for a moment: stop her voice here at once
+    // (Gemini's own "interrupted" comes a bit later). Higher bar than ECHO_RMS so her own echo never cuts her off.
+    if (playing && level >= BARGE_RMS) { if (++this.loudRun >= 3) { this.loudRun = 0; this.interrupt('voice'); } }
+    else this.loudRun = 0;
     if (level > SPEECH_RMS) {
       this.lastVoiceAt = now;
       if (st.voice === 'idle' || st.voice === 'thinking') st.setVoice('listening');
@@ -124,22 +155,28 @@ export class GeminiVoice implements Driver {
       vlog('interrupted', { aiSoFar: this.outText.trim() });
       this.flushPlayback();
       this.waitingFirstAudio = true;
+      this.turnOpen = this.muted = false;
       st.setVoice('listening');
     }
 
     for (const p of sc?.modelTurn?.parts || []) {
-      if (p.inlineData?.data && p.inlineData.mimeType?.startsWith('audio/')) this.play(p.inlineData.data);
+      if (p.inlineData?.data && p.inlineData.mimeType?.startsWith('audio/')) {
+        this.turnOpen = true;
+        if (!this.muted) this.play(p.inlineData.data);
+      }
     }
 
     if (sc?.inputTranscription?.text) this.inText += sc.inputTranscription.text;
     if (sc?.outputTranscription?.text) {
       if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); vlog('you', { text: this.inText.trim() }); this.inText = ''; }
-      this.outText += sc.outputTranscription.text;
+      if (!this.muted) this.outText += sc.outputTranscription.text;
     }
     if (sc?.turnComplete) {
       if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); vlog('you', { text: this.inText.trim() }); }
       // Transcription sometimes comes back in a stray script ("ÛÛ’Û”"); the audio itself is fine. Keep Latin text only.
-      const ai = this.outText.replace(/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}₹]/gu, '').replace(/\s+/g, ' ').trim();
+      // Stopped by the owner: show only what was actually heard.
+      this.turnOpen = this.muted = false;
+      const ai = clean(this.outText);
       if (ai) st.addLine({ who: 'ai', text: ai });
       if (this.outText.trim()) vlog('ai', { text: this.outText.trim(), ms: st.latencyMs });
       this.inText = this.outText = '';

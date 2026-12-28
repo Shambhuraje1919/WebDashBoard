@@ -111,7 +111,16 @@ function snapshot(po: Omit<PO, 'id'>) {
   };
 }
 
-routes.get('/pos', (_req, res) => res.json([...pos.all()].reverse()));
+/** Every PO gets a permanent number (oldest = 1). Older POs without one are numbered once, in order. */
+function numberPOs() {
+  const all = pos.all();
+  if (all.every(p => p.no)) return all;
+  let next = Math.max(0, ...all.map(p => p.no ?? 0));
+  pos.replace(all.map(p => (p.no ? p : { ...p, no: ++next })));
+  return pos.all();
+}
+
+routes.get('/pos', (_req, res) => res.json([...numberPOs()].reverse()));
 
 routes.post('/pos', (req, res) => {
   const po = cleanPO(req.body);
@@ -119,7 +128,8 @@ routes.post('/pos', (req, res) => {
   const errors = validatePO(schemes.all(), ctxFor(po));
   if (errors.length) return bad(res, errors);
   const now = new Date().toISOString();
-  const saved = pos.insert({ ...po, created_at: now, snapshot: snapshot(po) });
+  const no = Math.max(0, ...numberPOs().map(p => p.no ?? 0)) + 1;
+  const saved = pos.insert({ ...po, no, created_at: now, snapshot: snapshot(po) });
 
   // Targets: count as soon as the order is created (all shops share one total).
   const counts = { ...targetCounts.get() };

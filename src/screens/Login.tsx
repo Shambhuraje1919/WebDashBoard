@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Zap } from 'lucide-react';
 import { auth, type User } from '../utils/api';
+import { ThemeToggle } from '../components/ThemeToggle';
 
 export function Login({ onIn }: { onIn: (u: User) => void }) {
   const [username, setUsername] = useState('');
@@ -28,6 +29,7 @@ export function Login({ onIn }: { onIn: (u: User) => void }) {
 
   return (
     <div className="login">
+      <ThemeToggle className="login-theme" />
       <form className="card login-card" onSubmit={submit}>
         <div className="logo lg">O</div>
         <h1>Sign in</h1>

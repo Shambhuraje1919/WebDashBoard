@@ -101,6 +101,8 @@ export interface PO {
   supplier_id: string;
   po_date: string;
   lines: POLine[];
+  /** Permanent number shown as "PO 3"; never reused, so voice can say "PO 3 kholo". */
+  no?: number;
   created_at?: string;
   updated_at?: string;
   /** Copy of terms, prices and result at save time; later changes never alter an old PO. */

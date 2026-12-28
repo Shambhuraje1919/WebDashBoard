@@ -28,6 +28,7 @@ interface S {
   po: PODraft;
   setPO: (p: Partial<PODraft> | ((p: PODraft) => Partial<PODraft>)) => void;
   schemeQuery: string; // voice asks the Schemes page to show one scheme
+  activity: string | null; // what the voice is doing right now (orb label), e.g. "PO bana raha hai"
   poSavedTick: number; // bumped when a PO is saved elsewhere (voice) so the list reloads
   bumpPOSaved: () => void;
   draft: SchemeDraft;
@@ -59,6 +60,7 @@ export const useStore = create<S>(set => ({
   po: emptyPO(),
   setPO: p => set(s => ({ po: { ...s.po, ...(typeof p === 'function' ? p(s.po) : p) } })),
   schemeQuery: '',
+  activity: null,
   poSavedTick: 0,
   bumpPOSaved: () => set(s => ({ poSavedTick: s.poSavedTick + 1 })),
   draft: {}, flash: {}, documents: [], voice: 'off', latencyMs: null, lines: [], error: null, catalog: null, schemes: [],

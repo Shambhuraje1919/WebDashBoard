@@ -5,6 +5,8 @@ import { inr, toPaise } from '../../domain/money';
 import { api, refreshData } from '../api';
 import { poCtx, readyLines } from '../po';
 import { snapshot, animate } from './typeFx';
+import { sfx } from './sfx';
+import { downloadPOPdf } from '../poPdf';
 import { CATEGORIES, type Product, type Scheme, type Packing } from '../../domain/types';
 
 // Every tool answers with `say`: the exact short line the model speaks. Keeps talk minimal and fast.
@@ -70,11 +72,15 @@ function describe(s: Scheme) {
   }
   return t;
 }
-function findSchemes(a: { query?: string }): Result {
+function findSchemes(a: { query?: string; detail?: boolean }): Result {
   const today = new Date().toISOString().slice(0, 10);
   const list = matchSchemes(a.query ?? '').filter(s => s.end_date >= today);
   if (!list.length) return { found: 0, say: a.query ? `${a.query} pe koi scheme nahi chal raha.` : 'Abhi koi scheme nahi chal raha.' };
-  return { found: list.length, say: `${list.length} scheme: ${list.slice(0, 3).map(describe).join('; ')}${list.length > 3 ? `; aur ${list.length - 3}` : ''}.` };
+  // Detail only when asked: names + dates + target progress for all.
+  if (a.detail) return { found: list.length, say: `${list.length} scheme: ${list.slice(0, 6).map(describe).join('; ')}${list.length > 6 ? `; aur ${list.length - 6}` : ''}.` };
+  // Short: one or two = just the names; more = the count, and offer the names.
+  if (list.length <= 2) return { found: list.length, say: `${list.map(s => s.name).join('; ')}.` };
+  return { found: list.length, say: `${list.length} scheme chal rahe hain. Naam sunaun?` };
 }
 async function changeScheme(a: { query?: string; action?: 'pause' | 'activate' | 'delete'; start_date?: string; end_date?: string; confirm?: boolean }): Promise<Result> {
   const list = matchSchemes(a.query ?? '');
@@ -225,6 +231,38 @@ function updatePO(a: { supplier?: string; shop?: string; date?: string; lines?: 
     if (added.length) return { ok: true, say: `${added.length} scheme products add kiye: ${added.slice(0, 4).join(', ')}${added.length > 4 ? `, aur ${added.length - 4}` : ''}. ${tail}` };
   }
   return { ok: true, say: [...parts.map(sentence), tail].join(' ') };
+}
+
+/** "PO 2 kholo", "PO 1 aur 2 ki PDF download karo": by the permanent number shown in Saved POs. */
+async function poAction(a: { numbers?: number[]; last?: boolean; action?: 'open' | 'pdf' }): Promise<Result> {
+  const c = cat();
+  const all = await api.pos();
+  if (!all.length) return { ok: false, say: 'Abhi koi PO save nahi hai.' };
+  const nos = a.last ? [Math.max(...all.map(p => p.no ?? 0))] : (a.numbers ?? []).map(Number).filter(n => n > 0);
+  if (!nos.length) return { ok: false, say: `Kaunsa PO? PO 1 se PO ${Math.max(...all.map(p => p.no ?? 0))} tak hain.` };
+  const found = nos.map(n => all.find(p => p.no === n));
+  const missing = nos.filter((_, i) => !found[i]);
+  const list = found.filter(Boolean) as typeof all;
+  if (!list.length) return { ok: false, say: `PO ${missing.join(', ')} nahi mila.` };
+  const names = (p: (typeof all)[number]) => ({
+    shop: c.shops.find(s => s.id === p.shop_id)?.name ?? p.shop_id,
+    supplier: c.suppliers.find(s => s.id === p.supplier_id)?.name ?? p.supplier_id,
+  });
+  const which = list.map(p => `PO ${p.no}`).join(' aur ');
+  const miss = missing.length ? ` PO ${missing.join(', ')} nahi mila.` : '';
+  if (a.action === 'pdf') {
+    for (const p of list) { await downloadPOPdf(p, names(p)); await new Promise(r => setTimeout(r, 400)); }
+    return { ok: true, say: `${which} ki PDF download ho gayi.${miss}` };
+  }
+  // open: load into the PO form for viewing / editing (one at a time)
+  const p = list[0];
+  const ls = p.lines.map(l => ({ ...l, key: newLine().key }));
+  useStore.getState().setPO({ editing: p.id, shop: p.shop_id, supplier: p.supplier_id, date: p.po_date, lines: ls,
+    texts: Object.fromEntries(ls.map(l => [l.key, c.products.find(x => x.id === l.product_id)?.name ?? ''])) });
+  said.supplier = said.shop = true;
+  useStore.getState().go('po');
+  const n = names(p);
+  return { ok: true, say: `PO ${p.no} khul gaya: ${n.supplier}, ${n.shop}, ${p.lines.length} product.${list.length > 1 ? ' Ek baar mein ek PO khulta hai.' : ''}${miss}` };
 }
 
 async function savePO(): Promise<Result> {
@@ -389,36 +427,68 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
 }
 
 // ---------- catalogue counts ("kitne SKU / products / brands hain?") ----------
-function catalogStats(a: { brand?: string; category?: string }): Result {
+// Short answer by default (one line); the full breakdown only when the owner asks for detail.
+function catalogStats(a: { brand?: string; category?: string; about?: 'suppliers' | 'shops'; detail?: boolean }): Result {
   const c = cat();
   const n = (x: number) => x.toLocaleString('en-IN');
   const priced = (ids: Set<string>) => new Set(c.prices.filter(p => ids.has(p.product_id) && (p.bottle_paise != null || p.case_paise != null)).map(p => p.product_id)).size;
+  if (a.about) {
+    const xs = c[a.about];
+    const word = a.about === 'suppliers' ? 'supplier' : 'shop';
+    if (!xs.length) return { ok: true, say: `Koi ${word} nahi hai.` };
+    return { ok: true, say: xs.length <= 5 || a.detail ? `${xs.length} ${word}: ${xs.map(x => x.name).join(', ')}.` : `${xs.length} ${word} hain. Naam sunaun?` };
+  }
   if (a.brand) {
     const m = matchProducts({ brand: a.brand }, c.products);
     if (!m.length) return { ok: true, say: `${a.brand} catalog mein nahi hai.` };
+    const sizes = [...new Set(m.map(p => p.volume_ml).filter(Boolean))].sort((x, y) => (x ?? 0) - (y ?? 0));
+    if (!a.detail) return { ok: true, say: `${a.brand} ke ${n(m.length)} products${sizes.length > 1 ? `, ${sizes[0]} se ${sizes[sizes.length - 1]} ml` : ''}.` };
     const brands = [...new Set(m.map(p => p.brand))];
-    const sizes = [...new Set(m.map(p => p.volume_ml))].sort((x, y) => (x ?? 0) - (y ?? 0));
     return { ok: true, say: `${a.brand}: ${n(m.length)} products${brands.length > 1 ? `, ${brands.length} brands` : ''}, sizes ${sizes.join(', ')} ml. ${n(priced(new Set(m.map(p => p.id))))} ka rate hai.` };
   }
   const list = a.category ? c.products.filter(p => norm(p.category) === norm(a.category) || norm(p.category) === norm(a.category).replace(/s$/, '')) : c.products;
   if (a.category && !list.length) return { ok: true, say: `${a.category} mein koi product nahi hai.` };
   const brands = new Set(list.map(p => p.brand)).size;
+  if (!a.detail) return { ok: true, say: a.category ? `${a.category} ke ${n(list.length)} products hain.` : `Catalog mein ${n(list.length)} products hain, ${n(brands)} brands.` };
   const p = priced(new Set(list.map(x => x.id)));
   if (a.category) return { ok: true, say: `${a.category}: ${n(list.length)} products, ${n(brands)} brands. ${n(p)} ka rate hai.` };
   const top = Object.entries(list.reduce<Record<string, number>>((m, x) => ({ ...m, [x.category]: (m[x.category] ?? 0) + 1 }), {}))
     .sort((x, y) => y[1] - x[1]).slice(0, 4).map(([k, v]) => `${k} ${n(v)}`).join(', ');
-  return { ok: true, say: `Catalog mein ${n(list.length)} products (SKU), ${n(brands)} brands. ${top}. ${n(p)} ka rate hai. ${c.suppliers.length} suppliers${c.suppliers.length <= 5 ? `: ${c.suppliers.map(x => x.name).join(', ')}` : ''}. ${c.shops.length} shops${c.shops.length <= 5 ? `: ${c.shops.map(x => x.name).join(', ')}` : ''}.` };
+  return { ok: true, say: `Catalog mein ${n(list.length)} products, ${n(brands)} brands. ${top}. ${n(p)} ka rate hai. ${c.suppliers.length} suppliers, ${c.shops.length} shops.` };
 }
 
 /** Shared tool handler for both providers. Returns the JSON result sent back to the model. */
 export async function runTool(name: string, args: any, onSave: (() => Promise<string>) | null): Promise<Result> {
   // Show what the voice filled in: a cursor types each changed field (visual only, not awaited).
+  // The model sometimes sends the same call twice in a row: run it once, keep the second one silent.
+  const sig = name + stable(args ?? {}); // same content in any key order counts as the same call
+  if (sig === lastCall.sig && Date.now() - lastCall.at < 2500) return { ok: true, duplicate: true, say: '' };
+  lastCall = { sig, at: Date.now() };
   const before = snapshot(useStore.getState().screen);
+  const act = ACTIVITY[name === 'update_catalog' && args?.action === 'set_price' ? 'set_price' : name];
+  if (act) useStore.setState({ activity: act });
   const r = await runToolInner(name, args, onSave);
+  if (r.ok) sfx.done();
   if (typeof requestAnimationFrame !== 'undefined')
-    requestAnimationFrame(() => requestAnimationFrame(() => { void animate(before, useStore.getState().screen); }));
+    requestAnimationFrame(() => requestAnimationFrame(async () => {
+      await animate(before, useStore.getState().screen);
+      setTimeout(() => { if (useStore.getState().activity === act) useStore.setState({ activity: null }); }, 600);
+    }));
   return r;
 }
+let lastCall = { sig: '', at: 0 };
+/** JSON with object keys sorted, so {a,b} and {b,a} give the same text. */
+export const stable = (v: unknown): string =>
+  Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+    : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`
+    : JSON.stringify(v) ?? 'null';
+/** Orb label while a tool works: says what the voice is doing. */
+const ACTIVITY: Record<string, string> = {
+  update_scheme: 'Scheme bhar raha hai…', save_scheme: 'Save kar raha hai…', discard_scheme: 'Hata raha hai…',
+  update_po: 'PO bana raha hai…', save_po: 'PO save kar raha hai…', po_action: 'PO nikal raha hai…', update_catalog: 'Catalog badal raha hai…',
+  set_price: 'Rate likh raha hai…', find_schemes: 'Schemes dhoondh raha hai…', change_scheme: 'Scheme badal raha hai…',
+  catalog_stats: 'Gin raha hai…', show_page: 'Page khol raha hai…',
+};
 
 async function runToolInner(name: string, args: any, onSave: (() => Promise<string>) | null): Promise<Result> {
   const st = useStore.getState();
@@ -493,6 +563,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
       case 'change_scheme': return await changeScheme(args ?? {});
       case 'update_po': return updatePO(args ?? {});
       case 'save_po': return await savePO();
+      case 'po_action': return await poAction(args ?? {});
       case 'update_catalog': return await updateCatalog(args ?? {});
       default: return { ok: false, error: 'unknown tool' };
     }

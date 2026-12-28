@@ -65,12 +65,39 @@ class Realtime {
     }
   }
 
-  private async open(s: VoiceSession) {
+  private async open(s: VoiceSession, resumeNote?: string) {
     const getSave = () => this.onSave;
     const d: Driver = s.provider === 'gemini' ? new GeminiVoice(this.ctx!, getSave) : new OpenAIVoice(this.ctx!, getSave);
-    d.onDrop = msg => this.fail(msg);
+    d.onDrop = msg => { void this.reconnect(msg); };
+    d.resumeNote = resumeNote;
     this.driver = d;
     await d.connect(s, this.mic!);
+  }
+
+  private drops: number[] = [];
+  /** The line dropped (network, server timeout): reconnect quietly and carry on from the last question.
+   *  Mic, audio and the draft on screen stay as they are. Gives up after 3 drops in 2 minutes. */
+  private async reconnect(msg: string) {
+    const now = Date.now();
+    this.drops = this.drops.filter(t => now - t < 120_000);
+    if (this.drops.length >= 3 || !this.mic || !this.ctx) return this.fail(msg);
+    this.drops.push(now);
+    this.driver?.stop();
+    this.driver = null;
+    useStore.getState().setVoice('connecting');
+    const lastAi = [...useStore.getState().lines].reverse().find(l => l.who === 'ai')?.text ?? '';
+    const resume = `The connection dropped for a moment and is back. Everything recorded so far is still on screen, unchanged. `
+      + `Say exactly: "Maaf kijiye, line kat gayi thi.${lastAi ? ` ${lastAi}` : ' Boliye?'}" Then continue as before.`;
+    try {
+      this.prefetch();
+      const s = await this.token!;
+      this.token = null;
+      await this.open(s, resume);
+    } catch (e) {
+      this.fail(friendly(e as Error));
+    } finally {
+      this.prefetch();
+    }
   }
 
   stop() {
@@ -84,6 +111,10 @@ class Realtime {
   }
 
   level() { return this.driver?.level() ?? 0; }
+  bands(n: number) { return this.driver?.bands?.(n) ?? null; }
+
+  /** Owner taps while she talks: stop her voice, keep listening. */
+  interrupt() { this.driver?.interrupt('tap'); }
 
   /** Tell the model about something that happened outside voice (doc upload, manual edit). */
   note(text: string, respond = true) { this.driver?.note(text, respond); }

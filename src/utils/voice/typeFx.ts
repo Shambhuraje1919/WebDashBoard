@@ -2,7 +2,9 @@
 // and types its new value letter by letter. Purely visual: the real value is already in React state,
 // and nothing waits for the animation (the AI reply is not delayed).
 
-type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+import { sfx } from './sfx';
+
+type Field =HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type Snap = { fields: Map<Field, string>; chips: Set<string>; screen: string };
 
 const SEL = 'main input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=search]), main select, main textarea';
@@ -84,6 +86,7 @@ export async function animate(before: Snap, screen: string) {
         if (me !== run) { el.value = final; break; }
         el.value = final.slice(0, i); // visual only: React still holds `final`
         place(el, el.value);
+        sfx.key();
         await sleep(step);
       }
       if (el.value !== final) el.value = final;

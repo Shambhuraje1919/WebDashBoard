@@ -1,21 +1,70 @@
-import { Mic, Square } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Hand, Mic, Square } from 'lucide-react';
 import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
+import { FreqRing } from './FreqRing';
 
 const LABEL: Record<string, string> = {
   connecting: 'Connecting…', idle: 'Boliye…', listening: 'Sun raha hoon', thinking: 'Soch raha hoon', speaking: 'Bol raha hoon',
 };
+const R = 32; // half of the orb size
+const M = 52; // keep the frequency ring on screen
+type Pos = { x: number; y: number }; // orb centre, in viewport px
 
-/** Voice on every page: the assistant can move between Record, PO, Schemes and Catalog while you talk. */
+const loadPos = (): Pos | null => { try { return JSON.parse(localStorage.getItem('vd-pos') || 'null'); } catch { return null; } };
+const clamp = (p: Pos): Pos => ({
+  x: Math.min(Math.max(p.x, R + M), window.innerWidth - R - M),
+  y: Math.min(Math.max(p.y, R + 60 + M), window.innerHeight - R - M),
+});
+
+/** Voice on every page: the assistant can move between Record, PO, Schemes and Catalog while you talk. Drag the glob to move it. */
 export function VoiceDock() {
   const voice = useStore(s => s.voice);
   const last = useStore(s => s.lines[s.lines.length - 1]);
   const on = voice !== 'off' && voice !== 'error';
+  const [pos, setPos] = useState<Pos | null>(loadPos);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const justDragged = useRef(false);
+  const [, force] = useState(0);
+  useEffect(() => { const f = () => force(n => n + 1); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
+
+  const down = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    drag.current = { sx: e.clientX, sy: e.clientY, ox: r.left + r.width / 2, oy: r.top + r.height / 2, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current; if (!d) return;
+    const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
+    if (!d.moved && Math.hypot(dx, dy) < 6) return;
+    d.moved = true; setDragging(true);
+    setPos(clamp({ x: d.ox + dx, y: d.oy + dy }));
+  };
+  const up = () => {
+    const d = drag.current; drag.current = null;
+    if (d?.moved) { justDragged.current = true; setTimeout(() => { justDragged.current = false; }, 0); setDragging(false); setPos(p => { if (p) localStorage.setItem('vd-pos', JSON.stringify(p)); return p; }); }
+  };
+  const click = () => {
+    if (justDragged.current) return;
+    on ? rt.stop() : rt.start();
+  };
+
+  const p = pos && clamp(pos);
+  const left = p ? p.x < window.innerWidth / 2 : false;
+  const style: React.CSSProperties | undefined = p ? {
+    bottom: window.innerHeight - p.y - R, top: 'auto',
+    ...(left ? { left: p.x - R, right: 'auto' } : { right: window.innerWidth - p.x - R, left: 'auto' }),
+  } : undefined;
+
   return (
-    <div className={`voice-dock ${on ? 'on' : ''} v-${voice}`} role="region" aria-label="Voice assistant">
+    <div className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left ? 'left' : ''} ${dragging ? 'dragging' : ''}`} style={style} role="region" aria-label="Voice assistant">
       {on && <span className="vd-text"><b>{LABEL[voice] ?? ''}</b>{last && <span className="small muted">{last.who === 'ai' ? '' : 'You: '}{last.text}</span>}</span>}
-      <button className={`vd-btn ${on ? 'stop' : ''}`} onClick={() => (on ? rt.stop() : rt.start())} aria-label={on ? 'Stop voice' : 'Start voice'} title={on ? 'Stop' : 'Talk'}>
-        {on ? <Square size={18} /> : <Mic size={20} />}
+      {voice === 'speaking' && <button className="vd-btn vd-hush" onClick={() => rt.interrupt()} aria-label="Stop talking" title="Ruko"><Hand size={18} /></button>}
+      <button className="vd-btn vd-orb" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onClick={click} aria-label={on ? 'Stop voice' : 'Start voice'} title={on ? 'Stop (drag to move)' : 'Talk (drag to move)'}>
+        <FreqRing /><span className="vd-glob" aria-hidden /><span className="vd-glob g2" aria-hidden />
+        {on ? <Square size={16} fill="currentColor" /> : <Mic size={22} strokeWidth={2.4} />}
       </button>
     </div>
   );

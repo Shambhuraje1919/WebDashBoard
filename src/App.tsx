@@ -10,6 +10,8 @@ import { useStore, type Screen } from './utils/store';
 import { auth, refreshData, type User } from './utils/api';
 import { rt } from './utils/realtime';
 import { startLive, stopLive } from './utils/live';
+import { startSfx } from './utils/voice/sfx';
+import { ThemeToggle } from './components/ThemeToggle';
 
 const NAV = [
   { id: 'create' as Screen, label: 'Record', title: 'Record Scheme', icon: Mic },
@@ -25,6 +27,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const latency = useStore(s => s.latencyMs);
   const say = (m: string) => { setToast(m); setTimeout(() => setToast(t => (t === m ? null : t)), 2800); };
+
+  useEffect(startSfx, []); // soft sounds that follow the voice state
 
   useEffect(() => {
     auth.me().then(setUser).catch(() => setUser(null));
@@ -70,6 +74,7 @@ export default function App() {
                 ⚡ {latency} ms
               </span>
             )}
+            <ThemeToggle />
             <span className="role-badge">{user.role}</span>
             <span className="avatar" title={user.name}>{user.name.slice(0, 1).toUpperCase()}</span>
             <button className="icon-btn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>

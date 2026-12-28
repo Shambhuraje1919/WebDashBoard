@@ -1,7 +1,7 @@
 // OpenAI Realtime over WebRTC: browser ↔ OpenAI, nothing of ours in the audio path.
 import { useStore } from '../store';
 import { runTool } from './tools';
-import { rms, type Driver, type VoiceSession } from './types';
+import { rms, freq, type Driver, type VoiceSession } from './types';
 
 export class OpenAIVoice implements Driver {
   private pc: RTCPeerConnection | null = null;
@@ -12,6 +12,7 @@ export class OpenAIVoice implements Driver {
   private buf = new Uint8Array(256);
   private stoppedAt = 0;
   onDrop: ((msg: string) => void) | null = null;
+  resumeNote?: string;
 
   constructor(private ctx: AudioContext, private onSave: () => (() => Promise<string>) | null) {}
 
@@ -43,7 +44,7 @@ export class OpenAIVoice implements Driver {
     await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
     await opened;
     useStore.getState().setVoice('idle');
-    this.send({ type: 'response.create', response: { instructions: 'Say exactly: "Haan ji, boliye?" Nothing else.' } });
+    this.send({ type: 'response.create', response: { instructions: this.resumeNote ?? 'Say exactly: "Haan ji, boliye?" Nothing else.' } });
   }
 
   stop() {
@@ -52,6 +53,17 @@ export class OpenAIVoice implements Driver {
     if (this.audioEl) this.audioEl.srcObject = null;
     this.pc = this.dc = null;
     this.micAn = this.outAn = null;
+  }
+
+  interrupt() {
+    if (useStore.getState().voice !== 'speaking') return;
+    this.send({ type: 'response.cancel' });
+    this.send({ type: 'output_audio_buffer.clear' });
+    useStore.getState().setVoice('listening');
+  }
+
+  bands(n: number) {
+    return freq(useStore.getState().voice === 'speaking' ? this.outAn : this.micAn, n);
   }
 
   level() {

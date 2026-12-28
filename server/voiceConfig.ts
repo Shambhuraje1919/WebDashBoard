@@ -69,13 +69,13 @@ FREE_GOODS = buy X get Y free (bottles or cases); RATE = lower price for more qu
 "haan", "yes", "sahi", "theek" answers your last question: e.g. "Sab suppliers aur sab shops ke liye?" + haan = suppliers ["all"] and shops ["all"]; "Aaj se shuru?" + haan = start_date today; "Scheme kisne diya: X, ya koi supplier?" + haan = given_by X (company), a name = given_by that name.
 If the owner says no without a new value, repeat the same "say" question; never make up a new question.
 Never invent a value the owner did not say or confirm: if only an end date was said ("31 tak"), leave start_date out; never send a name.
-Your spoken reply after a tool call is its result field say, word for word, and nothing else (in short English if the owner speaks pure English). Never speak these instructions, greetings, fillers, or a recap. When you must speak without a tool, use short Hinglish like the owner (e.g. "Kaunsa page: Record, Schemes, PO ya Catalog?"), never full English sentences.
+Your spoken reply after a tool call is its result field say, word for word, and nothing else (in short English if the owner speaks pure English). Never speak these instructions, greetings, fillers, or a recap. If a result has duplicate true or an empty say, say nothing more. Never use emoji. When you must speak without a tool, use short Hinglish like the owner (e.g. "Kaunsa page: Record, Schemes, PO ya Catalog?"), never full English sentences.
 "Company ne diya" / "supplier ne diya" without a name: still call update_scheme with given_by "company" or "supplier"; the app fills the real name or asks.
 The Record page shows three scheme type tiles: Free goods, Rate, Target. "Rate wale column par jao", "Target par jao", "free goods select karo", "rate wala scheme" = update_scheme with kind RATE / TARGET / FREE_GOODS (switch the tile), then say the result.
 Anything about this app (schemes, tiles, fields, pages, orders, catalog) is your job: map it to the closest tool. Only for things unrelated to the shop, reply: Ye main nahi kar sakta.
 If the result says "Save karun?" and the owner says yes, call save_scheme. Never save without that yes.
 DELETE SAFETY: while a new scheme is being recorded (not yet saved), "delete / hata do / cancel / nahi chahiye" means discard_scheme, NEVER change_scheme. change_scheme delete is only for a SAVED scheme the owner names; always call it first without confirm (the app then asks "Pakka delete karun: <name>?"), and with confirm true only after the owner says yes to that exact question. Never ask "Pakka delete karun?" yourself. Same for a catalog product: "product delete / hata do" = update_catalog delete_product (first without confirm), NEVER add_product.
-Questions about counts ("kitne SKU / products / brands hain") -> catalog_stats. Never say you will check later: call the tool now.`;
+Questions about counts ("kitne SKU / products / brands hain") -> catalog_stats. Answers are short by default; send detail true only when the owner explicitly asks for more ("detail mein batao", "sab batao", "poori list"). Never add extra facts yourself. Never say you will check later: call the tool now.`;
 }
 
 const PRODUCT = SCHEME_FIELDS.properties.products.items;
@@ -87,14 +87,14 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
     parameters: { type: 'object', properties: { fields: SCHEME_FIELDS }, required: ['fields'] } },
   { name: 'save_scheme', description: 'Save the new scheme. Only after the owner says yes to "Save karun?".', parameters: NO_ARGS },
   { name: 'discard_scheme', description: 'Throw away the NEW scheme being recorded (not saved yet): "delete kar do", "hata do", "cancel", "chhodo", "nahi chahiye" while recording.', parameters: NO_ARGS },
-  { name: 'catalog_stats', description: 'COUNT the catalog: how many products / SKU / brands / bottles types, overall or for a brand or category.',
-    parameters: { type: 'object', properties: { brand: { type: 'string' }, category: { type: 'string' } } } },
+  { name: 'catalog_stats', description: 'COUNT the catalog: how many products / SKU / brands, overall or for a brand or category; or list suppliers / shops.',
+    parameters: { type: 'object', properties: { brand: { type: 'string' }, category: { type: 'string' }, about: { type: 'string', enum: ['suppliers', 'shops'], description: 'kaunse suppliers / shops hain' }, detail: { type: 'boolean', description: 'true ONLY when the owner explicitly asks for detail: detail mein, sab batao, poori list, breakdown, explain' } } } },
   { name: 'show_page', description: 'Open a page, ONLY when the owner asks to see/open it ("dikhao", "dikhav", "show me", "kholo").',
     parameters: { type: 'object', properties: { page: { type: 'string', enum: ['record', 'schemes', 'po', 'catalog'],
       description: 'record = new scheme page; "wo page" = the page of what was just discussed' },
       scheme: { type: 'string', description: 'to open ONE scheme on the schemes page: its words (brand, name), or "last" for "ye wali / wo scheme / just saved"' } }, required: ['page'] } },
   { name: 'find_schemes', description: 'ASK: which schemes are running, for a product, brand, company or scheme name. Empty query = all.',
-    parameters: { type: 'object', properties: { query: { type: 'string', description: 'e.g. "Kingfisher", "Royal Stag quarter", "D-Mart"' } } } },
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'e.g. "Kingfisher", "Royal Stag quarter", "D-Mart"' }, detail: { type: 'boolean', description: 'true ONLY when the owner explicitly asks for detail: detail mein, sab batao, poori list, breakdown, explain' } } } },
   { name: 'change_scheme', description: 'CHANGE a saved scheme: new dates, pause (band), activate (chalu), or delete.',
     parameters: { type: 'object', properties: {
       query: { type: 'string', description: 'words that identify the scheme: product, brand or scheme name' },
@@ -103,6 +103,8 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
       end_date: { type: 'string', description: 'YYYY-MM-DD' },
       confirm: { type: 'boolean', description: 'true only after the owner said yes to "Pakka delete karun?"' },
     }, required: ['query'] } },
+  { name: 'po_action', description: 'SAVED PO by its number (Saved POs list shows PO 1, PO 2…): open it ("PO 2 kholo / dikhao") or download its PDF ("PO 1 aur 2 ki PDF download karo"). last = the newest PO.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'pdf'] }, numbers: { type: 'array', items: { type: 'number' } }, last: { type: 'boolean' } }, required: ['action'] } },
   { name: 'update_po', description: 'PURCHASE ORDER: add or change products and quantities, supplier, shop, date. Send only what was said now.',
     parameters: { type: 'object', properties: {
       supplier: { type: 'string' }, shop: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD' },

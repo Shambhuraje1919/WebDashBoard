@@ -118,7 +118,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
         <label className="lbl">PO date
           <input className="inp" type="date" value={date} onChange={e => setDate(e.target.value)} />
         </label>
-        {editing && <span className="badge upcoming">Editing saved PO</span>}
+        {editing && <span className="badge upcoming">Editing PO {saved.find(x => x.id === editing)?.no ?? ''}</span>}
       </section>
 
       {lines.map((l, i) => {
@@ -244,13 +244,14 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
         <section className="card">
           <header className="card-head"><h2>Saved POs</h2></header>
           <table className="table">
-            <thead><tr><th>Date</th><th>Shop</th><th>Supplier</th><th>Lines</th><th>Schemes used</th><th /></tr></thead>
+            <thead><tr><th>PO #</th><th>Date</th><th>Shop</th><th>Supplier</th><th>Lines</th><th>Schemes used</th><th /></tr></thead>
             <tbody>
               {savedPage.rows.map(po => {
                 const snap = (po.snapshot?.lines ?? []) as any[];
                 const used = snap.filter(x => x.chosen).map(x => `${x.chosen.scheme.name}${x.chosen.benefit_paise != null ? ` (${inr(x.chosen.benefit_paise)})` : ''}`);
                 return (
-                  <tr key={po.id}>
+                  <tr key={po.id} className={editing === po.id ? 'is-open' : ''}>
+                    <td data-label="PO #"><b className="po-no">PO {po.no ?? '—'}</b></td>
                     <td data-label="Date">{po.po_date}</td>
                     <td data-label="Shop">{catalog.shops.find(s => s.id === po.shop_id)?.name ?? po.shop_id}</td>
                     <td data-label="Supplier">{catalog.suppliers.find(s => s.id === po.supplier_id)?.name ?? po.supplier_id}</td>
