@@ -1,0 +1,140 @@
+import express from 'express';
+import { products, prices, shops, suppliers, schemes, pos, settings, targetCounts, priceId, ctxFor } from './data.js';
+import { evaluateLine, fetchSchemes, validatePO, lineCost } from '../src/domain/engine.js';
+import { toPaise } from '../src/domain/money.js';
+import { buildScheme, type SchemeDraft } from '../src/domain/draft.js';
+import type { Scheme, PO, POLine, Product } from '../src/domain/types.js';
+
+export const routes = express.Router();
+const bad = (res: express.Response, error: string | string[], code = 400) =>
+  res.status(code).json({ error: Array.isArray(error) ? error.join('; ') : error, errors: Array.isArray(error) ? error : [error] });
+
+// ---------- catalogue ----------
+routes.get('/catalog', (_req, res) => res.json({
+  products: products.all(), prices: prices.all(), shops: shops.all(), suppliers: suppliers.all(),
+  settings: settings.get(), targets: Object.fromEntries(Object.entries(targetCounts.get()).map(([k, v]) => [k, v.total])),
+}));
+
+function cleanProduct(b: any): Omit<Product, 'id'> | string {
+  if (!b.brand || !b.category || !b.name || !b.packing) return 'brand, category, name and packing are required';
+  const case_sizes = (Array.isArray(b.case_sizes) ? b.case_sizes : String(b.case_sizes ?? '').split(','))
+    .map((x: unknown) => Number(x)).filter((n: number) => Number.isInteger(n) && n > 0);
+  if (!case_sizes.length) return 'at least one case size';
+  return { sku: String(b.sku ?? ''), company: String(b.company ?? ''), brand: String(b.brand), category: String(b.category), name: String(b.name),
+    size_name: b.size_name || null, volume_ml: b.volume_ml ? Number(b.volume_ml) : null, type: b.type || null,
+    packing: b.packing === 'Can' ? 'Can' : 'Bottle', case_sizes };
+}
+routes.post('/products', (req, res) => { const p = cleanProduct(req.body); typeof p === 'string' ? bad(res, p) : res.json(products.insert(p)); });
+routes.put('/products/:id', (req, res) => { const p = cleanProduct(req.body); typeof p === 'string' ? bad(res, p) : res.json(products.update(req.params.id, p)); });
+routes.delete('/products/:id', (req, res) => { products.remove(req.params.id); res.json({ ok: true }); });
+
+routes.put('/prices', (req, res) => {
+  const { product_id, supplier_id, case_size } = req.body ?? {};
+  if (!product_id || !supplier_id || !case_size) return bad(res, 'product_id, supplier_id, case_size required');
+  const money = (v: unknown) => (v === '' || v == null ? null : Math.round(Number(v)));
+  const row = { id: priceId(req.body), product_id, supplier_id, case_size: Number(case_size),
+    bottle_paise: money(req.body.bottle_paise), case_paise: money(req.body.case_paise) };
+  res.json(prices.get(row.id) ? prices.update(row.id, row) : prices.insert(row));
+});
+
+for (const [path, col] of [['shops', shops], ['suppliers', suppliers]] as const) {
+  routes.post(`/${path}`, (req, res) => (req.body?.name ? res.json(col.insert({ name: String(req.body.name).trim() })) : bad(res, 'name required')));
+  routes.delete(`/${path}/:id`, (req, res) => { col.remove(req.params.id); res.json({ ok: true }); });
+}
+
+// ---------- schemes ----------
+routes.get('/schemes', (_req, res) => res.json(schemes.all()));
+
+const catalog = () => ({ products: products.all(), prices: prices.all(), shops: shops.all(), suppliers: suppliers.all() });
+
+// Body: { draft, status: 'draft' | 'active', documents? }. The server rebuilds and re-checks the draft itself.
+routes.post('/schemes', (req, res) => {
+  const { draft, status, documents } = req.body ?? {};
+  if (!draft?.name) return bad(res, 'name required');
+  const { scheme, blockers } = buildScheme(draft as SchemeDraft, catalog());
+  if (status === 'active' && blockers.length) return bad(res, blockers.map(b => `Cannot activate: ${b}`));
+  res.json(schemes.insert({ ...scheme, status: status === 'active' ? 'active' : 'draft', documents: documents ?? [],
+    draft, created_at: new Date().toISOString() } as unknown as Scheme));
+});
+routes.patch('/schemes/:id', (req, res) => {
+  const cur = schemes.get(req.params.id) as Scheme & { draft?: SchemeDraft };
+  if (!cur) return bad(res, 'not found', 404);
+  if (req.body?.status === 'active') {
+    const { blockers } = cur.draft ? buildScheme(cur.draft, catalog()) : { blockers: [] };
+    if (blockers.length) return bad(res, blockers.map(b => `Cannot activate: ${b}`));
+  }
+  res.json(schemes.update(cur.id, { status: req.body?.status === 'active' ? 'active' : 'draft' } as Partial<Scheme>));
+});
+routes.delete('/schemes/:id', (req, res) => { schemes.remove(req.params.id); res.json({ ok: true }); });
+
+// ---------- purchase orders ----------
+function cleanPO(b: any): Omit<PO, 'id'> | string {
+  if (!b?.shop_id || !b?.supplier_id || !b?.po_date) return 'shop, supplier and date are required';
+  if (!Array.isArray(b.lines) || !b.lines.length) return 'add at least one product';
+  const lines: POLine[] = b.lines.map((l: any, i: number) => ({
+    key: String(l.key ?? i + 1), product_id: String(l.product_id), case_size: Number(l.case_size),
+    cases: Number(l.cases) || 0, loose: Number(l.loose) || 0, chosen_scheme_id: l.chosen_scheme_id || null,
+  }));
+  return { shop_id: b.shop_id, supplier_id: b.supplier_id, po_date: b.po_date, lines };
+}
+
+/** Server-side truth: recompute everything and keep a copy of terms, prices and result. */
+function snapshot(po: Omit<PO, 'id'>) {
+  const ctx = ctxFor(po);
+  const all = schemes.all();
+  return {
+    at: new Date().toISOString(),
+    lines: po.lines.map(l => {
+      const res = evaluateLine(all, l, ctx);
+      const chosen = res.evals.find(e => e.scheme.id === l.chosen_scheme_id);
+      return {
+        key: l.key,
+        product: products.get(l.product_id),
+        price: ctx.price(l.product_id, l.case_size),
+        cost_paise: (() => { const c = lineCost(l, ctx.price(l.product_id, l.case_size)); return c ? toPaise(c) : null; })(),
+        recommended: res.recommended, tie: res.tie,
+        chosen: chosen ? { scheme: chosen.scheme, free: chosen.free, benefit_paise: chosen.benefit ? toPaise(chosen.benefit) : null, calc: chosen.calc } : null,
+      };
+    }),
+  };
+}
+
+routes.get('/pos', (_req, res) => res.json([...pos.all()].reverse()));
+
+routes.post('/pos', (req, res) => {
+  const po = cleanPO(req.body);
+  if (typeof po === 'string') return bad(res, po);
+  const errors = validatePO(schemes.all(), ctxFor(po));
+  if (errors.length) return bad(res, errors);
+  const now = new Date().toISOString();
+  const saved = pos.insert({ ...po, created_at: now, snapshot: snapshot(po) });
+
+  // Targets: count as soon as the order is created (all shops share one total).
+  const counts = { ...targetCounts.get() };
+  for (const l of po.lines) {
+    for (const s of fetchSchemes(schemes.all(), l, po)) {
+      if (s.kind !== 'TARGET') continue;
+      const qty = s.unit === 'UNIT' ? l.cases * l.case_size + l.loose : l.cases;
+      const c = counts[s.id] ?? { total: 0, by_po: {} };
+      c.by_po[saved.id] = (c.by_po[saved.id] ?? 0) + qty;
+      c.total += qty;
+      counts[s.id] = c;
+    }
+  }
+  targetCounts.set(counts);
+  res.json(saved);
+});
+
+routes.put('/pos/:id', (req, res) => {
+  const cur = pos.get(req.params.id);
+  if (!cur) return bad(res, 'not found', 404);
+  const po = cleanPO(req.body);
+  if (typeof po === 'string') return bad(res, po);
+  // A chosen scheme that no longer qualifies is never swapped silently: 409, employee chooses again.
+  const errors = validatePO(schemes.all(), ctxFor(po));
+  if (errors.length) return bad(res, errors, 409);
+  // Target counts are not changed: the quantity first counted stays.
+  res.json(pos.update(cur.id, { ...po, updated_at: new Date().toISOString(), snapshot: snapshot(po) }));
+});
+
+routes.delete('/pos/:id', (req, res) => { pos.remove(req.params.id); res.json({ ok: true }); });

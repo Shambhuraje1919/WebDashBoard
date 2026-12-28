@@ -1,0 +1,34 @@
+/* Mirrors DSA-Web tokens (design.md §4). Replace with DSA-Web's tokens.css when merging. */
+:root {
+  --canvas: #F5F5F5;
+  --surface: #FFFFFF;
+  --text: #191919;
+  --text-muted: #6B6B6B;
+  --border: #E8E8E8;
+
+  --brand-50: #EFF4FF;
+  --brand-100: #DBE6FE;
+  --brand-400: #60A5FA;
+  --brand-500: #3B6FD8;
+  --brand-600: #2B50B0;
+  --brand-700: #1E3A8A;
+  --brand: var(--brand-700);
+
+  --success: #1B7344;
+  --warning: #8A5A06;
+  --danger: #B4323A;
+  --info: #2C6399;
+
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --fs-11: 11px; --fs-12: 12px; --fs-13: 13px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-24: 24px;
+
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 20px; --s-6: 24px;
+  --r-1: 4px; --r-2: 6px; --r-3: 9px; --r-4: 12px; --r-5: 16px; --r-pill: 999px;
+  --h-sm: 30px; --h-md: 36px; --h-lg: 40px;
+  --shadow-subtle: 0 1px 2px rgba(0,0,0,.05);
+  --shadow-popover: 0 8px 24px rgba(0,0,0,.12);
+
+  --rail-w: 76px;
+  --topbar-h: 52px;
+  --tap: 44px;
+}

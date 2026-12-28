@@ -1,0 +1,189 @@
+// Gemini Live over WebSocket, browser ↔ Google directly with a single-use ephemeral token.
+// In: mic → AudioWorklet → 16 kHz PCM16, 20 ms chunks. Out: 24 kHz PCM16, scheduled gaplessly.
+import { GoogleGenAI, type LiveServerMessage, type Session } from '@google/genai';
+import { useStore } from '../store';
+import { runTool } from './tools';
+import { rms, type Driver, type VoiceSession } from './types';
+
+const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
+
+export class GeminiVoice implements Driver {
+  private session: Session | null = null;
+  private worklet: AudioWorkletNode | null = null;
+  private micSrc: MediaStreamAudioSourceNode | null = null;
+  private micAn: AnalyserNode | null = null;
+  private outAn: AnalyserNode | null = null;
+  private outGain: GainNode | null = null;
+  private sources = new Set<AudioBufferSourceNode>();
+  private nextTime = 0;
+  private buf = new Uint8Array(256);
+  private lastVoiceAt = 0;
+  private waitingFirstAudio = true;
+  private inText = '';
+  private outText = '';
+  private closed = false;
+  onDrop: ((msg: string) => void) | null = null;
+
+  constructor(private ctx: AudioContext, private onSave: () => (() => Promise<string>) | null) {}
+
+  async connect(s: VoiceSession, mic: MediaStream) {
+    const ctx = this.ctx;
+    // Output chain: sources → gain → analyser → speakers
+    this.outGain = ctx.createGain();
+    this.outAn = ctx.createAnalyser();
+    this.outAn.fftSize = 256;
+    this.outGain.connect(this.outAn).connect(ctx.destination);
+
+    // Input chain: mic → analyser + worklet (worklet → muted gain so it keeps being pulled)
+    await ctx.audioWorklet.addModule('/pcm-worklet.js');
+    this.micSrc = ctx.createMediaStreamSource(mic);
+    this.micAn = ctx.createAnalyser();
+    this.micAn.fftSize = 256;
+    this.worklet = new AudioWorkletNode(ctx, 'pcm16');
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    this.micSrc.connect(this.micAn);
+    this.micSrc.connect(this.worklet).connect(mute).connect(ctx.destination);
+
+    const ai = new GoogleGenAI({ apiKey: s.token, httpOptions: { apiVersion: 'v1alpha' } });
+    let opened!: () => void;
+    const ready = new Promise<void>((res, rej) => { opened = res; setTimeout(() => rej(new Error('Gemini timeout')), 8000); });
+
+    this.session = await ai.live.connect({
+      model: s.model,
+      config: s.config as any,
+      callbacks: {
+        onopen: () => opened(),
+        onmessage: m => this.onMessage(m),
+        onerror: e => console.warn('[gemini] error', e),
+        onclose: e => { if (!this.closed) this.onDrop?.(e.reason || 'Gemini connection closed'); },
+      },
+    });
+    await ready;
+
+    // Stream mic only after the socket is open.
+    this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
+    useStore.getState().setVoice('idle');
+    this.note('Greet in one short Hinglish line and ask which scheme to record.', true);
+  }
+
+  stop() {
+    this.closed = true;
+    this.flushPlayback();
+    if (this.worklet) this.worklet.port.onmessage = null;
+    this.micSrc?.disconnect();
+    this.worklet?.disconnect();
+    this.outGain?.disconnect();
+    try { this.session?.close(); } catch { /* already closed */ }
+    this.session = null;
+  }
+
+  level() {
+    return rms(useStore.getState().voice === 'speaking' ? this.outAn : this.micAn, this.buf);
+  }
+
+  note(text: string, respond: boolean) {
+    this.session?.sendClientContent({ turns: [{ role: 'user', parts: [{ text }] }], turnComplete: respond });
+  }
+
+  private onMicChunk(ab: ArrayBuffer) {
+    if (!this.session) return;
+    const pcm = new Int16Array(ab);
+    // Local VAD: drives orb state and the latency timer.
+    let sum = 0;
+    for (let i = 0; i < pcm.length; i++) sum += pcm[i] * pcm[i];
+    const level = Math.sqrt(sum / pcm.length) / 32768;
+    const st = useStore.getState();
+    const now = performance.now();
+    if (level > SPEECH_RMS) {
+      this.lastVoiceAt = now;
+      if (st.voice === 'idle' || st.voice === 'thinking') st.setVoice('listening');
+    } else if (st.voice === 'listening' && now - this.lastVoiceAt > 350) {
+      st.setVoice('thinking');
+    }
+    this.session.sendRealtimeInput({ audio: { data: toB64(new Uint8Array(ab)), mimeType: 'audio/pcm;rate=16000' } });
+  }
+
+  private async onMessage(m: LiveServerMessage) {
+    const st = useStore.getState();
+    const sc = m.serverContent;
+
+    if (sc?.interrupted) {
+      // Owner barged in: drop queued audio immediately.
+      this.flushPlayback();
+      this.waitingFirstAudio = true;
+      st.setVoice('listening');
+    }
+
+    for (const p of sc?.modelTurn?.parts || []) {
+      if (p.inlineData?.data && p.inlineData.mimeType?.startsWith('audio/')) this.play(p.inlineData.data);
+    }
+
+    if (sc?.inputTranscription?.text) this.inText += sc.inputTranscription.text;
+    if (sc?.outputTranscription?.text) {
+      if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); this.inText = ''; }
+      this.outText += sc.outputTranscription.text;
+    }
+    if (sc?.turnComplete) {
+      if (this.inText.trim()) st.addLine({ who: 'you', text: this.inText.trim() });
+      if (this.outText.trim()) st.addLine({ who: 'ai', text: this.outText.trim() });
+      this.inText = this.outText = '';
+      this.waitingFirstAudio = true;
+    }
+
+    if (m.toolCall?.functionCalls?.length) {
+      const functionResponses = [];
+      for (const fc of m.toolCall.functionCalls) {
+        const response = await runTool(fc.name || '', fc.args || {}, this.onSave());
+        functionResponses.push({ id: fc.id, name: fc.name, response });
+      }
+      this.session?.sendToolResponse({ functionResponses });
+    }
+  }
+
+  private play(b64: string) {
+    const ctx = this.ctx;
+    const st = useStore.getState();
+    if (this.waitingFirstAudio) {
+      this.waitingFirstAudio = false;
+      if (this.lastVoiceAt && performance.now() - this.lastVoiceAt < 10_000) st.setLatency(Math.round(performance.now() - this.lastVoiceAt));
+    }
+    const bytes = fromB64(b64);
+    const pcm = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength >> 1);
+    const audio = ctx.createBuffer(1, pcm.length, 24000); // browser resamples to ctx rate
+    const ch = audio.getChannelData(0);
+    for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+
+    const src = ctx.createBufferSource();
+    src.buffer = audio;
+    src.connect(this.outGain!);
+    const t = Math.max(ctx.currentTime + 0.01, this.nextTime);
+    src.start(t);
+    this.nextTime = t + audio.duration;
+    this.sources.add(src);
+    st.setVoice('speaking');
+    src.onended = () => {
+      this.sources.delete(src);
+      if (!this.sources.size && useStore.getState().voice === 'speaking') useStore.getState().setVoice('idle');
+    };
+  }
+
+  private flushPlayback() {
+    for (const s of this.sources) { s.onended = null; try { s.stop(); } catch { /* not started */ } }
+    this.sources.clear();
+    this.nextTime = 0;
+  }
+}
+
+function toB64(u8: Uint8Array) {
+  let s = '';
+  for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+  return btoa(s);
+}
+
+function fromB64(b64: string) {
+  const s = atob(b64);
+  const u8 = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+  return u8;
+}
