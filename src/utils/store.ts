@@ -1,13 +1,34 @@
 import { create } from 'zustand';
 import type { SchemeDraft, Catalog } from '../domain/draft';
-import type { Scheme } from '../domain/types';
+import type { Scheme, POLine } from '../domain/types';
 import type { Settings } from '../domain/settings';
 
 export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
 export interface Line { who: 'you' | 'ai'; text: string }
 export type CatalogData = Catalog & { settings: Settings; targets: Record<string, number> };
+export type Screen = 'create' | 'schemes' | 'po' | 'catalog';
+
+/** The PO being written. Kept here (not in the page) so voice can fill it from anywhere. */
+export interface PODraft {
+  editing: string | null;
+  shop: string;
+  supplier: string;
+  date: string;
+  lines: POLine[];
+  texts: Record<string, string>; // what is typed in each product box
+}
+let seq = 1;
+export const newLine = (): POLine => ({ key: String(seq++), product_id: '', case_size: 0, cases: 0, loose: 0, chosen_scheme_id: null });
+export const today = () => new Date().toISOString().slice(0, 10);
+export const emptyPO = (): PODraft => ({ editing: null, shop: '', supplier: '', date: today(), lines: [newLine()], texts: {} });
 
 interface S {
+  screen: Screen;
+  go: (s: Screen) => void;
+  po: PODraft;
+  setPO: (p: Partial<PODraft> | ((p: PODraft) => Partial<PODraft>)) => void;
+  poSavedTick: number; // bumped when a PO is saved elsewhere (voice) so the list reloads
+  bumpPOSaved: () => void;
   draft: SchemeDraft;
   flash: Record<string, number>; // field -> last update time (highlight)
   documents: { name: string; path: string }[];
@@ -28,7 +49,16 @@ interface S {
   setSchemes: (s: Scheme[]) => void;
 }
 
+const SCREENS: Screen[] = ['create', 'schemes', 'po', 'catalog'];
+const savedScreen = sessionStorage.getItem('screen') as Screen;
+
 export const useStore = create<S>(set => ({
+  screen: SCREENS.includes(savedScreen) ? savedScreen : 'create',
+  go: screen => { sessionStorage.setItem('screen', screen); set({ screen }); },
+  po: emptyPO(),
+  setPO: p => set(s => ({ po: { ...s.po, ...(typeof p === 'function' ? p(s.po) : p) } })),
+  poSavedTick: 0,
+  bumpPOSaved: () => set(s => ({ poSavedTick: s.poSavedTick + 1 })),
   draft: {}, flash: {}, documents: [], voice: 'off', latencyMs: null, lines: [], error: null, catalog: null, schemes: [],
   setDraft: f => set(s => {
     const now = Date.now();

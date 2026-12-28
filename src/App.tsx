@@ -5,11 +5,12 @@ import { Schemes } from './screens/Schemes';
 import { PurchaseOrder } from './screens/PurchaseOrder';
 import { Catalog } from './screens/Catalog';
 import { Login } from './screens/Login';
-import { useStore } from './utils/store';
+import { VoiceDock } from './components/VoiceDock';
+import { useStore, type Screen } from './utils/store';
 import { auth, refreshData, type User } from './utils/api';
 import { rt } from './utils/realtime';
+import { startLive, stopLive } from './utils/live';
 
-type Screen = 'create' | 'schemes' | 'po' | 'catalog';
 const NAV = [
   { id: 'create' as Screen, label: 'Record', title: 'Record Scheme', icon: Mic },
   { id: 'schemes' as Screen, label: 'Schemes', title: 'Schemes', icon: List },
@@ -19,13 +20,10 @@ const NAV = [
 
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = checking
-  const [screen, setScreen] = useState<Screen>(() => {
-    const s = sessionStorage.getItem('screen') as Screen;
-    return NAV.some(n => n.id === s) ? s : 'create';
-  });
+  const screen = useStore(s => s.screen);
+  const go = useStore(s => s.go);
   const [toast, setToast] = useState<string | null>(null);
   const latency = useStore(s => s.latencyMs);
-  const go = (s: Screen) => { setScreen(s); sessionStorage.setItem('screen', s); };
   const say = (m: string) => { setToast(m); setTimeout(() => setToast(t => (t === m ? null : t)), 2800); };
 
   useEffect(() => {
@@ -35,7 +33,12 @@ export default function App() {
     return () => window.removeEventListener('unauthorized', out);
   }, []);
 
-  useEffect(() => { if (user) refreshData().catch(e => say(e.message)); }, [user]);
+  useEffect(() => {
+    if (!user) return;
+    refreshData().catch(e => say(e.message));
+    startLive(); // other devices' changes arrive here at once
+    return stopLive;
+  }, [user]);
 
   async function signOut() {
     rt.stop();
@@ -80,6 +83,7 @@ export default function App() {
           {screen === 'catalog' && <Catalog toast={say} />}
         </main>
       </div>
+      {screen !== 'create' && <VoiceDock />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

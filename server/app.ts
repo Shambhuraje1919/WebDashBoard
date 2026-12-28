@@ -6,6 +6,7 @@ import path from 'node:path';
 import { routes } from './routes.js';
 import { seedDemo } from './data.js';
 import { seedCatalog } from './catalogSeed.js';
+import { changes } from './store.js';
 import { createSession, availableProviders } from './voiceSession.js';
 import { extractScheme } from './extract.js';
 import { authRoutes, authMiddleware } from './auth.js';
@@ -32,6 +33,18 @@ app.post('/api/voice/session', async (req, res) => {
   } catch (e: any) {
     res.status(502).json({ error: e.message });
   }
+});
+
+// Live updates (Server-Sent Events): every data change is pushed to every open screen at once,
+// so schemes, catalogue, prices and POs stay in sync across devices without reloading.
+app.get('/api/events', (req, res) => {
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
+  res.flushHeaders();
+  res.write('retry: 2000\n\n');
+  const on = (name: string) => res.write(`data: ${name}\n\n`);
+  changes.on('change', on);
+  const ping = setInterval(() => res.write(': ping\n\n'), 20_000); // keeps proxies (Render) from closing it
+  req.on('close', () => { clearInterval(ping); changes.off('change', on); });
 });
 
 // Voice conversation log from the browser: printed (shows in Render's Logs tab) and kept in data/voice-log.jsonl.

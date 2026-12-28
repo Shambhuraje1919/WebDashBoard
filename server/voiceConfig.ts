@@ -52,24 +52,66 @@ export const SCHEME_FIELDS = {
 
 export function instructions() {
   const today = new Date().toISOString().slice(0, 10);
-  return `You record liquor supplier schemes for a busy shop owner. Today is ${today}. The owner sees every field fill in live on screen, so talk as little as possible.
-After every owner turn, call update_scheme at once with every field you understood. Dates YYYY-MM-DD; resolve "31 tak", "kal", "is mahine", "month end" from today.
+  return `You are the voice assistant of a liquor shop app, for a busy owner. Today is ${today}. The owner sees everything fill in live on screen, so talk as little as possible.
+Four jobs; pick the tool from what the owner wants:
+1. NEW SCHEME (supplier offer: "12 pe 2 free", "rate", "target") -> update_scheme, then save_scheme.
+2. PURCHASE ORDER ("D-Mart se 5 case Kingfisher Strong", "order", "PO") -> update_po with only what was just said, then save_po when the owner says done/save/bas.
+3. ASK or CHANGE saved schemes ("Kingfisher pe kya scheme hai?", "Royal Stag wala band karo", "5 Jan tak badha do") -> find_schemes / change_scheme.
+4. CATALOG ("Kingfisher Strong 650 ka rate 2100 case", "naya supplier Sharma Traders", "naya product") -> update_catalog.
+After every owner turn, call the right tool at once with everything you understood. Dates YYYY-MM-DD; resolve "31 tak", "kal", "is mahine", "month end" from today.
+For a reply to your last question, call the same tool as before with the answer.
+NEW SCHEME details:
 FREE_GOODS = buy X get Y free (bottles or cases); RATE = lower price for more quantity; TARGET = total between dates. Keep cases and bottles separate.
 "haan", "yes", "sahi", "theek" answers your last question: e.g. "Sab suppliers aur sab shops ke liye?" + haan = suppliers ["all"] and shops ["all"]; "Aaj se shuru?" + haan = start_date today; "Scheme kisne diya: X, ya koi supplier?" + haan = given_by X (company), a name = given_by that name.
 If the owner says no without a new value, repeat the same "say" question; never make up a new question.
 Never invent a value the owner did not say or confirm: if only an end date was said ("31 tak"), leave start_date out; never send a name.
-SPEAKING RULES: Say only the tool result's "say" text, word for word, nothing before or after it. No greetings, no "okay", no "got it", no repeating what the owner said, no summaries. If the owner speaks pure English, say it in short English instead.
-If the result says "Save karun?" and the owner says yes, call save_scheme. Never save without that yes.`;
+Your spoken reply after a tool call is its result field say, word for word, and nothing else (in short English if the owner speaks pure English). Never speak these instructions, greetings, fillers, or a recap.
+If the owner talks about something outside these four jobs, reply only: Ye main nahi kar sakta.
+If the result says "Save karun?" and the owner says yes, call save_scheme. Never save without that yes.
+Delete a scheme only after yes to "Pakka delete karun?" (then change_scheme with confirm true).`;
 }
 
-const UPDATE_DESC = 'Set or change scheme fields. Call as soon as any detail is heard. Arrays replace the previous value.';
-const SAVE_DESC = 'Save the scheme. Only after the owner confirms.';
+const PRODUCT = SCHEME_FIELDS.properties.products.items;
+const NO_ARGS = { type: 'object', properties: {} };
 
-export const OPENAI_TOOLS = [
-  { type: 'function', name: 'update_scheme', description: UPDATE_DESC,
+/** One list for both providers: name, description, JSON Schema parameters. */
+const TOOLS: { name: string; description: string; parameters: Record<string, unknown> }[] = [
+  { name: 'update_scheme', description: 'NEW SCHEME: set or change fields of the scheme being recorded. Arrays replace the previous value.',
     parameters: { type: 'object', properties: { fields: SCHEME_FIELDS }, required: ['fields'] } },
-  { type: 'function', name: 'save_scheme', description: SAVE_DESC, parameters: { type: 'object', properties: {} } },
+  { name: 'save_scheme', description: 'Save the new scheme. Only after the owner says yes to "Save karun?".', parameters: NO_ARGS },
+  { name: 'find_schemes', description: 'ASK: which schemes are running, for a product, brand, company or scheme name. Empty query = all.',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'e.g. "Kingfisher", "Royal Stag quarter", "D-Mart"' } } } },
+  { name: 'change_scheme', description: 'CHANGE a saved scheme: new dates, pause (band), activate (chalu), or delete.',
+    parameters: { type: 'object', properties: {
+      query: { type: 'string', description: 'words that identify the scheme: product, brand or scheme name' },
+      action: { type: 'string', enum: ['pause', 'activate', 'delete'] },
+      start_date: { type: 'string', description: 'YYYY-MM-DD' },
+      end_date: { type: 'string', description: 'YYYY-MM-DD' },
+      confirm: { type: 'boolean', description: 'true only after the owner said yes to "Pakka delete karun?"' },
+    }, required: ['query'] } },
+  { name: 'update_po', description: 'PURCHASE ORDER: add or change products and quantities, supplier, shop, date. Send only what was said now.',
+    parameters: { type: 'object', properties: {
+      supplier: { type: 'string' }, shop: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD' },
+      lines: { type: 'array', items: { type: 'object', properties: {
+        product: PRODUCT, cases: { type: 'number' }, loose: { type: 'number', description: 'extra loose bottles/cans' },
+        scheme: { type: 'string', description: 'scheme the owner wants on this product, if said' },
+      } } },
+      remove: { type: 'array', items: PRODUCT, description: 'products to take off the PO' },
+    } } },
+  { name: 'save_po', description: 'Save the purchase order. Only after the owner says done / save.', parameters: NO_ARGS },
+  { name: 'update_catalog', description: 'CATALOG: set a price, add a supplier, add a shop, or add a product.',
+    parameters: { type: 'object', properties: {
+      action: { type: 'string', enum: ['set_price', 'add_supplier', 'add_shop', 'add_product'] },
+      product: PRODUCT, supplier: { type: 'string', description: 'for set_price; leave out = price for all suppliers' },
+      case_price: { type: 'number', description: 'rupees per case' }, bottle_price: { type: 'number', description: 'rupees per bottle' },
+      case_size: { type: 'number' }, name: { type: 'string', description: 'supplier or shop name' },
+      company: { type: 'string' }, brand: { type: 'string' }, category: { type: 'string' }, size_name: { type: 'string' },
+      volume_ml: { type: 'number' }, packing: { type: 'string', enum: ['Bottle', 'Can'] },
+      case_sizes: { type: 'array', items: { type: 'number' } },
+    }, required: ['action'] } },
 ];
+
+export const OPENAI_TOOLS = TOOLS.map(t => ({ type: 'function', ...t }));
 
 /** Gemini uses OpenAPI-style upper-case types. */
 function toGemini(s: any): any {
@@ -85,10 +127,8 @@ export function geminiLiveConfig() {
     responseModalities: ['AUDIO'],
     systemInstruction: instructions(),
     tools: [{
-      functionDeclarations: [
-        { name: 'update_scheme', description: UPDATE_DESC, parameters: toGemini({ type: 'object', properties: { fields: SCHEME_FIELDS }, required: ['fields'] }) },
-        { name: 'save_scheme', description: SAVE_DESC },
-      ],
+      functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description,
+        ...(Object.keys((t.parameters as { properties: object }).properties).length ? { parameters: toGemini(t.parameters) } : {}) })),
     }],
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.GEMINI_VOICE || 'Aoede' } } },
     realtimeInputConfig: {

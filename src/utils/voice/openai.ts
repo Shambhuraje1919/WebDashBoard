@@ -43,7 +43,7 @@ export class OpenAIVoice implements Driver {
     await pc.setRemoteDescription({ type: 'answer', sdp: await r.text() });
     await opened;
     useStore.getState().setVoice('idle');
-    this.send({ type: 'response.create', response: { instructions: 'Greet in one short Hinglish line and ask which scheme to record.' } });
+    this.send({ type: 'response.create', response: { instructions: 'Say exactly: "Haan ji, boliye?" Nothing else.' } });
   }
 
   stop() {

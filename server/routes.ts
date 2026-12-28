@@ -60,11 +60,20 @@ routes.post('/schemes', (req, res) => {
 routes.patch('/schemes/:id', (req, res) => {
   const cur = schemes.get(req.params.id) as Scheme & { draft?: SchemeDraft };
   if (!cur) return bad(res, 'not found', 404);
-  if (req.body?.status === 'active') {
-    const { blockers } = cur.draft ? buildScheme(cur.draft, catalog()) : { blockers: [] };
-    if (blockers.length) return bad(res, blockers.map(b => `Cannot activate: ${b}`));
+  const b = req.body ?? {};
+  const date = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const patch: Record<string, unknown> = {};
+  if (b.start_date !== undefined) { if (!date(b.start_date)) return bad(res, 'start_date must be YYYY-MM-DD'); patch.start_date = b.start_date; }
+  if (b.end_date !== undefined) { if (!date(b.end_date)) return bad(res, 'end_date must be YYYY-MM-DD'); patch.end_date = b.end_date; }
+  const start = (patch.start_date ?? cur.start_date) as string, end = (patch.end_date ?? cur.end_date) as string;
+  if (start > end) return bad(res, 'start_date is after end_date');
+  const draft = cur.draft ? { ...cur.draft, ...patch } : undefined;
+  if (b.status === 'active') {
+    const { blockers } = draft ? buildScheme(draft, catalog()) : { blockers: [] };
+    if (blockers.length) return bad(res, blockers.map(x => `Cannot activate: ${x}`));
   }
-  res.json(schemes.update(cur.id, { status: req.body?.status === 'active' ? 'active' : 'draft' } as Partial<Scheme>));
+  if (b.status !== undefined) patch.status = b.status === 'active' ? 'active' : 'draft';
+  res.json(schemes.update(cur.id, { ...patch, ...(draft ? { draft } : {}) } as Partial<Scheme>));
 });
 routes.delete('/schemes/:id', (req, res) => { schemes.remove(req.params.id); res.json({ ok: true }); });
 
@@ -138,4 +147,12 @@ routes.put('/pos/:id', (req, res) => {
   res.json(pos.update(cur.id, { ...po, updated_at: new Date().toISOString(), snapshot: snapshot(po) }));
 });
 
-routes.delete('/pos/:id', (req, res) => { pos.remove(req.params.id); res.json({ ok: true }); });
+routes.delete('/pos/:id', (req, res) => {
+  // A deleted order no longer counts towards targets.
+  const id = req.params.id;
+  const counts = { ...targetCounts.get() };
+  for (const c of Object.values(counts)) if (c.by_po[id] != null) { c.total -= c.by_po[id]; delete c.by_po[id]; }
+  targetCounts.set(counts);
+  pos.remove(id);
+  res.json({ ok: true });
+});

@@ -1,17 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, Sparkles, AlertTriangle, FolderOpen, FileDown } from 'lucide-react';
+import { Plus, Trash2, Sparkles, AlertTriangle, FolderOpen, FileDown, Lightbulb } from 'lucide-react';
 import { downloadPOPdf } from '../utils/poPdf';
-import { useStore } from '../utils/store';
+import { useStore, newLine, emptyPO } from '../utils/store';
 import { AutoInput, type Option } from '../components/AutoInput';
 import { api, refreshData } from '../utils/api';
 import { evaluateLine, validatePO, unitWord, type Ctx, type Eval, type LineResult } from '../domain/engine';
 import { inr, toPaise } from '../domain/money';
-import { DEFAULT_SETTINGS } from '../domain/settings';
+import { poCtx, readyLines } from '../utils/po';
+import { Pager, usePage } from '../components/Pager';
 import type { POLine, PO, Product } from '../domain/types';
-
-const today = () => new Date().toISOString().slice(0, 10);
-let seq = 1;
-const newLine = (): POLine => ({ key: String(seq++), product_id: '', case_size: 0, cases: 0, loose: 0, chosen_scheme_id: null });
 
 const STATUS: Record<Eval['status'], string> = {
   recommended: 'Recommended', tie: 'Equal best', qualifies: 'Qualifies', not_reached: 'Not reached', progress: 'Target', not_applicable: 'Not applicable',
@@ -27,18 +24,22 @@ function paidFree(l: POLine, p: Product | undefined, chosen: Eval | undefined) {
 export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
   const catalog = useStore(s => s.catalog);
   const schemes = useStore(s => s.schemes);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [shop, setShop] = useState('');
-  const [supplier, setSupplier] = useState('');
-  const [date, setDate] = useState(today());
-  const [lines, setLines] = useState<POLine[]>([newLine()]);
+  const po = useStore(s => s.po);
+  const setPO = useStore(s => s.setPO);
+  const { editing, shop, supplier, date, lines, texts } = po;
+  const setShop = (v: string) => setPO({ shop: v });
+  const setSupplier = (v: string) => setPO({ supplier: v });
+  const setDate = (v: string) => setPO({ date: v });
+  const setLines = (f: (ls: POLine[]) => POLine[]) => setPO(p => ({ lines: f(p.lines) }));
+  const setTexts = (f: (t: Record<string, string>) => Record<string, string>) => setPO(p => ({ texts: f(p.texts) }));
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<PO[]>([]);
-  const [texts, setTexts] = useState<Record<string, string>>({}); // what is typed in each product box
+  const savedPage = usePage(saved);
+  const savedTick = useStore(s => s.poSavedTick);
 
   const loadSaved = () => api.pos().then(setSaved).catch(() => {});
-  useEffect(() => { loadSaved(); }, []);
+  useEffect(() => { loadSaved(); }, [savedTick]);
   useEffect(() => {
     if (catalog && !shop && catalog.shops.length) setShop(catalog.shops[0].id);
     if (catalog && !supplier && catalog.suppliers.length) setSupplier(catalog.suppliers[0].id);
@@ -48,22 +49,9 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
   const productOptions: Option[] = useMemo(() => (catalog?.products ?? []).map(p => ({
     label: p.name, value: p.id, hint: [p.category, p.type, `case ${p.case_sizes.join('/')}`].filter(Boolean).join(' · '),
   })), [catalog]);
-  const ready = lines.filter(l => l.product_id && l.case_size);
+  const ready = readyLines(po);
 
-  const ctx: Ctx | null = useMemo(() => {
-    if (!catalog) return null;
-    const find = (sup: string, pid: string, cs: number) => catalog.prices.find(p => p.supplier_id === sup && p.product_id === pid && p.case_size === cs);
-    return {
-      po_date: date, shop_id: shop, supplier_id: supplier, lines: ready,
-      price: (pid, cs) => {
-        const s = find(supplier, pid, cs), c = find('central', pid, cs);
-        return { bottle_paise: s?.bottle_paise ?? c?.bottle_paise ?? null, case_paise: s?.case_paise ?? c?.case_paise ?? null };
-      },
-      product,
-      targetCounted: id => catalog.targets[id] ?? 0,
-      settings: catalog.settings ?? DEFAULT_SETTINGS,
-    };
-  }, [catalog, date, shop, supplier, lines]);
+  const ctx: Ctx | null = useMemo(() => (catalog ? poCtx(catalog, po) : null), [catalog, po]);
 
   // Recalculated on every change: "If the quantity changes, steps 3 to 6 run again at once."
   const results = useMemo(() => {
@@ -87,14 +75,14 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
     else if (!exact && l?.product_id) upd(key, { product_id: '', case_size: 0, chosen_scheme_id: null });
   }
 
-  function open(po: PO) {
-    setEditing(po.id); setShop(po.shop_id); setSupplier(po.supplier_id); setDate(po.po_date);
-    const ls = po.lines.map(l => ({ ...l, key: String(seq++) }));
-    setLines(ls); setErrors([]);
-    setTexts(Object.fromEntries(ls.map(l => [l.key, product(l.product_id)?.name ?? ''])));
+  function open(o: PO) {
+    const ls = o.lines.map(l => ({ ...l, key: newLine().key }));
+    setPO({ editing: o.id, shop: o.shop_id, supplier: o.supplier_id, date: o.po_date, lines: ls,
+      texts: Object.fromEntries(ls.map(l => [l.key, product(l.product_id)?.name ?? ''])) });
+    setErrors([]);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
-  function clear() { setEditing(null); setLines([newLine()]); setTexts({}); setErrors([]); setDate(today()); }
+  function clear() { setPO({ ...emptyPO(), shop, supplier }); setErrors([]); }
 
   async function save() {
     if (!ctx) return;
@@ -142,6 +130,14 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
         const targets = res?.evals.filter(e => e.scheme.kind === 'TARGET') ?? [];
         const best = res?.evals.find(e => e.status === 'recommended');
         const nearest = res?.nearest ? res.evals.find(e => e.scheme.id === res.nearest) : null;
+        // Upsell: the next quantity that unlocks a scheme (or more free goods on the one in use).
+        const inUse = ranked.find(e => e.scheme.id === (l.chosen_scheme_id ?? best?.scheme.id));
+        const up = nearest?.more?.qty ? nearest : inUse?.more?.qty ? inUse : null;
+        const addMore = () => {
+          if (!up?.more) return;
+          const n = up.more.qty;
+          upd(l.key, /case/i.test(up.more.unit) ? { cases: l.cases + n, chosen_scheme_id: up.scheme.id } : { loose: l.loose + n, chosen_scheme_id: up.scheme.id });
+        };
         return (
           <section className="card po-line" key={l.key}>
             <div className="line-grid">
@@ -174,7 +170,18 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
                 {lost && <p className="warn"><AlertTriangle size={14} /> The chosen scheme no longer qualifies. Choose again.</p>}
                 {res.tie.length > 1 && <p className="note">Equal best: {res.evals.filter(e => res.tie.includes(e.scheme.id)).map(e => e.scheme.name).join(' and ')} ({inr(res.evals.find(e => e.status === 'tie')!.benefit)}). Choose one.</p>}
                 {!ranked.some(e => e.status === 'recommended' || e.status === 'tie' || e.status === 'qualifies') && ranked.length > 0 && (
-                  <p className="note">No scheme reached yet.{nearest?.more ? ` Nearest: ${nearest.scheme.name}: ${nearest.more.text}.` : ''}</p>
+                  <p className="note">No scheme reached yet.</p>
+                )}
+                {up?.more && (
+                  <div className="upsell" role="note">
+                    <Lightbulb size={16} />
+                    <span className="grow">
+                      <b>{up.more.qty} {up.more.unit} aur lo</b> → {up.scheme.name}
+                      {up.more.new_benefit ? <> · total <b>{inr(up.more.new_benefit)}</b> bachat</> : null}
+                      {up.more.extra_cost ? <span className="small muted"> (extra {inr(up.more.extra_cost)})</span> : null}
+                    </span>
+                    <button className="btn small primary" onClick={addMore}>+ {up.more.qty} {up.more.unit}</button>
+                  </div>
                 )}
                 {best && <p className="rec"><Sparkles size={14} /> Best for this order: <b>{best.scheme.name}</b><span className="grow" /><b>{inr(best.benefit)}</b></p>}
                 {ranked.length > 0 && <h3 className="sec">Choose a scheme</h3>}
@@ -239,7 +246,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
           <table className="table">
             <thead><tr><th>Date</th><th>Shop</th><th>Supplier</th><th>Lines</th><th>Schemes used</th><th /></tr></thead>
             <tbody>
-              {saved.map(po => {
+              {savedPage.rows.map(po => {
                 const snap = (po.snapshot?.lines ?? []) as any[];
                 const used = snap.filter(x => x.chosen).map(x => `${x.chosen.scheme.name}${x.chosen.benefit_paise != null ? ` (${inr(x.chosen.benefit_paise)})` : ''}`);
                 return (
@@ -261,6 +268,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
               })}
             </tbody>
           </table>
+          <Pager {...savedPage} />
         </section>
       )}
     </div>

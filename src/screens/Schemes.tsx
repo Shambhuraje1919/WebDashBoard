@@ -3,6 +3,7 @@ import { Trash2, Pause, Play } from 'lucide-react';
 import { api, refreshData } from '../utils/api';
 import { useStore } from '../utils/store';
 import { AutoInput } from '../components/AutoInput';
+import { Pager, usePage } from '../components/Pager';
 import { summary } from '../domain/draft';
 import type { Scheme } from '../domain/types';
 
@@ -31,6 +32,7 @@ export function Schemes({ toast }: { toast: (m: string) => void }) {
     const text = `${s.name} ${s.given_by} ${s.product_ids.map(pname).join(' ')}`.toLowerCase();
     return (f === 'All' || schemeState(s) === f) && text.includes(q.toLowerCase());
   }), [schemes, q, f, catalog]);
+  const pg = usePage(shown);
 
   async function act(p: Promise<unknown>, msg: string) {
     try { await p; toast(msg); await refreshData(); } catch (e) { toast((e as Error).message); }
@@ -51,7 +53,7 @@ export function Schemes({ toast }: { toast: (m: string) => void }) {
         <table className="table">
           <thead><tr><th>Scheme</th><th>Condition</th><th>Products</th><th>Where</th><th>Dates</th><th>Status</th><th /></tr></thead>
           <tbody>
-            {shown.map(s => {
+            {pg.rows.map(s => {
               const st = schemeState(s);
               return (
                 <tr key={s.id}>
@@ -73,6 +75,7 @@ export function Schemes({ toast }: { toast: (m: string) => void }) {
           </tbody>
         </table>
       )}
+      <Pager {...pg} />
     </section>
   );
 }

@@ -74,10 +74,16 @@ export function nextAsk(blockers: string[], d: SchemeDraft, cat: Catalog): strin
   const rank = (x: string) => { const i = ORDER.findIndex(k => x.startsWith(k)); return i < 0 ? ORDER.length : i; };
   const b = [...blockers].sort((x, y) => rank(x) - rank(y))[0];
   if (!b) return null;
-  const has = (k: string) => blockers.some(x => x.startsWith(k));
   if (b.startsWith('product unclear')) {
     const desc = resolveProducts(d, cat.products).find(r => r.matches.length > 1);
-    const m = desc?.matches ?? [];
+    return whichProduct(desc?.matches ?? []);
+  }
+  return askFor(b, blockers, d, cat);
+}
+
+/** "Kaunsa Kingfisher: Premium, Strong, Ultra, ya koi aur?" or "Kaunsa size: …?" for several matches. */
+export function whichProduct(m: Product[]): string {
+  {
     const brands = [...new Set(m.map(p => p.brand))];
     if (brands.length > 1) {
       // "Kaunsa Kingfisher: Premium, Strong, Ultra, ya aur?" — say the shared part once.
@@ -91,6 +97,10 @@ export function nextAsk(blockers: string[], d: SchemeDraft, cat: Catalog): strin
     const sizes = [...new Set(m.map(p => [p.size_name, p.volume_ml && `${p.volume_ml} ml`, p.packing === 'Can' ? 'can' : ''].filter(Boolean).join(' ')))];
     return `Kaunsa size: ${sizes.slice(0, 4).join(', ')}?`;
   }
+}
+
+function askFor(b: string, blockers: string[], d: SchemeDraft, cat: Catalog): string | null {
+  const has = (k: string) => blockers.some(x => x.startsWith(k));
   if (b.startsWith('product not in catalogue')) return 'Ye product list mein nahi mila, naam phir se boliye?';
   if (b.startsWith('products')) return 'Kaunsa product?';
   if (b.startsWith('kind')) return 'Free bottle wala scheme hai, rate wala, ya target?';

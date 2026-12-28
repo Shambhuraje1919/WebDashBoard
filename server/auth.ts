@@ -40,7 +40,9 @@ function checkPw(u: User, pw: string) {
 function tokens(req: Request): string[] {
   const m = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${COOKIE}=([a-f0-9]{64})`));
   const auth = req.headers.authorization;
-  return [m?.[1], auth?.startsWith('Bearer ') ? auth.slice(7) : undefined].filter((t): t is string => !!t);
+  // EventSource cannot send headers: the live-updates stream alone may carry the token in the URL.
+  const q = req.originalUrl.startsWith('/api/events') && typeof req.query.t === 'string' ? req.query.t : undefined;
+  return [m?.[1], auth?.startsWith('Bearer ') ? auth.slice(7) : undefined, q].filter((t): t is string => !!t);
 }
 
 function cookieToken(req: Request) {

@@ -66,7 +66,7 @@ export class GeminiVoice implements Driver {
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    this.note('Say exactly: "Boliye, kaunsa scheme?" Nothing else.', true);
+    this.note('Say exactly: "Haan ji, boliye?" Nothing else.', true);
   }
 
   stop() {

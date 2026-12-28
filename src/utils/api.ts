@@ -7,7 +7,7 @@ export interface User { username: string; name: string; role: string }
 // Cookie is primary; the Bearer token is a fallback for embedded browsers (editor preview,
 // mobile app WebView) that drop cookies. Server accepts either.
 const TOKEN_KEY = 'ov_token';
-const getToken = () => sessionStorage.getItem(TOKEN_KEY);
+export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
 const setToken = (t: string | null) => (t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY));
 
 function req(url: string, init: RequestInit = {}) {
@@ -48,6 +48,8 @@ export const api = {
     post('/api/schemes', { draft, status, documents }).then(r => j<Scheme>(r)),
   setSchemeStatus: (id: string, status: 'draft' | 'active') =>
     req(`/api/schemes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) }).then(r => j<Scheme>(r)),
+  patchScheme: (id: string, patch: { status?: 'draft' | 'active'; start_date?: string; end_date?: string }) =>
+    req(`/api/schemes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(r => j<Scheme>(r)),
   removeScheme: (id: string) => req(`/api/schemes/${id}`, { method: 'DELETE' }).then(r => j(r)),
   extract: (file: File) => {
     const fd = new FormData();

@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { AutoInput } from '../components/AutoInput';
+import { Pager, usePage } from '../components/Pager';
 import { Trash2, X } from 'lucide-react';
 import { useStore } from '../utils/store';
 import { api, refreshData } from '../utils/api';
@@ -22,6 +23,15 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
       cases: uniq(['12', '24', '48', '6', '6,12', '100', '20', ...ps.map(p => p.case_sizes.join(','))]),
     };
   }, [catalog]);
+  // Search + 10 rows a page: the catalogue has 1000+ products.
+  const [q, setQ] = useState('');
+  const found = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+    return (catalog?.products ?? []).filter(p => words.every(w => `${p.name} ${p.brand} ${p.company} ${p.category}`.toLowerCase().includes(w)));
+  }, [catalog, q]);
+  const priceRows = useMemo(() => found.flatMap(p => p.case_sizes.map(cs => ({ p, cs }))), [found]);
+  const prodPage = usePage(found);
+  const pricePage = usePage(priceRows);
   if (!catalog) return <p className="muted">Loading…</p>;
 
   const run = async (p: Promise<unknown>, msg?: string) => {
@@ -50,6 +60,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
     <div className="catalog">
       <section className="card">
         <header className="card-head"><h2>Products</h2><span className="muted small">{catalog.products.length}</span></header>
+        <input className="inp search cat-search" type="search" placeholder="Search products, brand, company (filters both tables)" value={q} onChange={e => setQ(e.target.value)} aria-label="Search products" />
         <form className="prod-form" onSubmit={addProduct}>
           <AutoInput inputClassName="inp" required placeholder="Brand" value={form.brand} options={opts.brands} onChange={t => setForm({ ...form, brand: t })}
             onPick={o => { const p = catalog.products.find(x => x.brand === o.label); if (p) setForm(f => ({ ...f, brand: o.label, category: p.category, company: p.company })); }} />
@@ -64,7 +75,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
         <table className="table">
           <thead><tr><th>Product</th><th>Category</th><th>Size</th><th>Type</th><th>Packing</th><th>Case</th><th /></tr></thead>
           <tbody>
-            {catalog.products.map(p => (
+            {prodPage.rows.map(p => (
               <tr key={p.id}>
                 <td data-label="Product"><b>{p.name}</b><div className="muted small">{p.brand}{p.company ? ` · ${p.company}` : ''}</div></td>
                 <td data-label="Category">{p.category}</td>
@@ -77,6 +88,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
             ))}
           </tbody>
         </table>
+        <Pager {...prodPage} />
       </section>
 
       <section className="card">
@@ -91,7 +103,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
         <table className="table">
           <thead><tr><th>Product</th><th>Case of</th><th>Bottle ₹</th><th>Case ₹</th></tr></thead>
           <tbody>
-            {catalog.products.flatMap(p => p.case_sizes.map(cs => {
+            {pricePage.rows.map(({ p, cs }) => {
               const pr = price(p.id, cs);
               return (
                 <tr key={`${supplier}-${p.id}-${cs}`}>
@@ -101,9 +113,10 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                   <td data-label="Case ₹"><input className="inp cell" type="number" inputMode="decimal" defaultValue={rs(pr?.case_paise)} onBlur={e => savePrice(p.id, cs, 'case_paise', e.target.value)} /></td>
                 </tr>
               );
-            }))}
+            })}
           </tbody>
         </table>
+        <Pager {...pricePage} />
       </section>
 
       <div className="two">

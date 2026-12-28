@@ -103,3 +103,5 @@ function friendly(e: Error) {
 }
 
 export const rt = new Realtime();
+// Dev only: lets a test script type owner lines into a live session (rt.note(text)).
+if (import.meta.env.DEV) (window as unknown as { rt: Realtime }).rt = rt;
