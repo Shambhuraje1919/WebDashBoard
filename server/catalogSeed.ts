@@ -1,6 +1,9 @@
+﻿import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { kv } from './store.js';
-import { products } from './data.js';
-import type { Packing, Product, RangeType } from '../src/domain/types.js';
+import { products, prices, priceId } from './data.js';
+import type { Packing, Price, Product, RangeType } from '../src/domain/types.js';
 
 /**
  * Starter catalogue of common Indian-market brands so suggestions work from day one.
@@ -442,12 +445,108 @@ export function starterProducts(): Product[] {
   }));
 }
 
-const flags = kv<{ catalog_v1?: boolean; catalog_v2?: boolean }>('seed_flags', { catalog_v1: false, catalog_v2: false });
+const flags = kv<{ catalog_v1?: boolean; catalog_v2?: boolean; export_v1?: boolean; export_prices_v1?: boolean }>('seed_flags', {});
 
 export function seedCatalog() {
-  if (process.env.SEED_CATALOG === 'false' || flags.get().catalog_v2) return;
-  const add = starterProducts().filter(p => !products.get(p.id));
-  products.replace([...products.all(), ...add]); // one write, not one per product
-  flags.set({ ...flags.get(), catalog_v2: true });
-  console.log(`[seed] starter catalogue: ${add.length} products added`);
+  if (process.env.SEED_CATALOG === 'false') return;
+  if (!flags.get().catalog_v2) {
+    const add = starterProducts().filter(p => !products.get(p.id));
+    products.replace([...products.all(), ...add]); // one write, not one per product
+    flags.set({ ...flags.get(), catalog_v2: true });
+    console.log(`[seed] starter catalogue: ${add.length} products added`);
+  }
+  seedExport();
+}
+
+// ---------- Bottle_detector catalogue export (server/seed/export-*.csv) ----------
+
+/** Minimal CSV reader: quoted fields may hold commas and "" escapes. */
+function readCsv(file: string): Record<string, string>[] {
+  const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (ch === '"') q = false;
+      else cell += ch;
+    } else if (ch === '"') q = true;
+    else if (ch === ',') { row.push(cell); cell = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); cell = '';
+      if (row.some(c => c !== '')) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  const [head, ...body] = rows;
+  return body.map(r => Object.fromEntries(head.map((h, i) => [h.trim(), (r[i] ?? '').trim()])));
+}
+
+const CAT: Record<string, string> = { Whisky: 'Whiskey' };
+const SPIRITS = new Set(['Whiskey', 'Rum', 'Vodka', 'Gin', 'Brandy']);
+const SIZE_NAME: Record<number, string> = { 90: 'Nip', 180: 'Quarter', 375: 'Pint', 750: 'Full', 1000: 'Litre' };
+/** Usual bottles per case by size. The export has no case sizes: these are common defaults; correct in Catalog. */
+const caseFor = (ml: number) => (ml <= 60 ? 120 : ml <= 100 ? 96 : ml <= 200 ? 48 : ml <= 500 ? 24 : ml <= 750 ? 12 : ml <= 1000 ? 9 : 6);
+const key = (brand: string, ml: number | null, packing: string) => `${brand.toLowerCase().replace(/[^a-z0-9]/g, '')}|${ml}|${packing}`;
+
+function exportProduct(r: Record<string, string>): Product | null {
+  const ml = Number(r.size_ml);
+  if (!r.brand || !(ml > 0)) return null;
+  const brand = r.variant ? `${r.brand} ${r.variant}` : r.brand; // this catalogue keeps the variant in the brand ("Kingfisher Strong")
+  const category = CAT[r.category] ?? r.category ?? 'Other';
+  const packing: Packing = r.container === 'Can' ? 'Can' : 'Bottle';
+  const size_name = SPIRITS.has(category) ? SIZE_NAME[ml] ?? null : null;
+  return {
+    id: `x-${r.slug}`, sku: r.slug.toUpperCase(), company: '', brand, category, type: null, packing,
+    name: `${brand}${size_name ? ` ${size_name}` : ''} ${ml} ml${category === 'Beer' || packing === 'Can' ? ` ${packing}` : ''}`,
+    size_name, volume_ml: ml, case_sizes: [caseFor(ml)],
+  };
+}
+
+function seedExport() {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'seed');
+  const pFile = path.join(dir, 'export-products.csv'), prFile = path.join(dir, 'export-prices-unchecked.csv');
+
+  if (!flags.get().export_v1 && fs.existsSync(pFile)) {
+    const have = new Set(products.all().map(p => key(p.brand, p.volume_ml, p.packing)));
+    const add: Product[] = [];
+    let flagged = 0;
+    for (const r of readCsv(pFile)) {
+      const p = exportProduct(r);
+      if (!p || products.get(p.id) || have.has(key(p.brand, p.volume_ml, p.packing))) continue; // merge: skip duplicates
+      have.add(key(p.brand, p.volume_ml, p.packing));
+      add.push(p);
+      if (r.needs_check) flagged++;
+    }
+    products.replace([...products.all(), ...add]);
+    flags.set({ ...flags.get(), export_v1: true });
+    console.log(`[seed] export catalogue: ${add.length} products added (${flagged} marked "needs check" in the export)`);
+  }
+
+  // Unchecked shelf prices -> central bottle price, only where no central price exists yet (never overwrites real data).
+  if (!flags.get().export_prices_v1 && fs.existsSync(prFile)) {
+    const byKey = new Map<string, Product[]>();
+    for (const p of products.all()) {
+      const k = key(p.brand, p.volume_ml, p.packing);
+      byKey.set(k, [...(byKey.get(k) ?? []), p]);
+    }
+    const rows: (Price & { id: string })[] = [];
+    let missed = 0;
+    for (const r of readCsv(prFile)) {
+      const brand = r.variant ? `${r.brand} ${r.variant}` : r.brand;
+      const p = byKey.get(key(brand, Number(r.size_ml), 'Bottle'))?.[0];
+      const rupees = Number(r.price_inr);
+      if (!p || !(rupees > 0)) { missed++; continue; }
+      const case_size = p.case_sizes[0];
+      const id = priceId({ product_id: p.id, supplier_id: 'central', case_size });
+      if (prices.get(id)) continue;
+      rows.push({ id, product_id: p.id, supplier_id: 'central', case_size, bottle_paise: Math.round(rupees * 100), case_paise: null });
+    }
+    prices.replace([...prices.all(), ...rows]);
+    flags.set({ ...flags.get(), export_prices_v1: true });
+    console.log(`[seed] export prices: ${rows.length} central bottle prices set (unchecked), ${missed} had no matching product`);
+  }
 }

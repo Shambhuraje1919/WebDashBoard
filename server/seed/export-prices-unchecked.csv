@@ -1,0 +1,71 @@
+brand,variant,category,size_ml,price_inr,tier,demand
+Officer's Choice,,Whisky,180,140,economy,high
+Officer's Choice,,Whisky,750,560,economy,high
+Officer's Choice,Blue,Whisky,180,160,economy,high
+Officer's Choice,Blue,Whisky,750,640,economy,medium
+Imperial Blue,,Whisky,180,180,regular,high
+Imperial Blue,,Whisky,375,370,regular,medium
+Imperial Blue,,Whisky,750,720,regular,high
+Royal Stag,,Whisky,180,210,regular,high
+Royal Stag,,Whisky,375,420,regular,medium
+Royal Stag,,Whisky,750,840,regular,high
+Royal Stag,Barrel Select,Whisky,750,1050,regular,medium
+McDowell's No.1,Luxury,Whisky,180,185,regular,high
+McDowell's No.1,Luxury,Whisky,750,740,regular,medium
+Royal Challenge,,Whisky,180,240,regular,medium
+Royal Challenge,,Whisky,750,950,regular,medium
+Blenders Pride,,Whisky,180,320,premium,high
+Blenders Pride,,Whisky,375,640,premium,medium
+Blenders Pride,,Whisky,750,1250,premium,high
+Blenders Pride,Reserve Collection,Whisky,750,1550,premium,low
+Signature,Premier,Whisky,180,310,premium,medium
+Signature,Premier,Whisky,750,1220,premium,medium
+Signature,Rare Aged,Whisky,750,1350,premium,low
+Antiquity Blue,,Whisky,180,380,premium,medium
+Antiquity Blue,,Whisky,750,1500,premium,medium
+100 Pipers,Deluxe,Whisky,750,2350,premium,medium
+100 Pipers,12 Years,Whisky,750,3200,luxury,low
+Teacher's,Highland Cream,Whisky,750,2450,premium,low
+Teacher's,50,Whisky,750,3400,luxury,low
+Black Dog,Black Reserve,Whisky,750,2500,premium,medium
+Johnnie Walker,Red Label,Whisky,750,2900,luxury,low
+Johnnie Walker,Black Label,Whisky,750,5200,luxury,dead
+Kingfisher,Strong,Beer,650,180,regular,high
+Kingfisher,Strong,Beer,500,150,regular,medium
+Kingfisher,Premium,Beer,650,170,regular,high
+Kingfisher,Ultra,Beer,650,230,premium,medium
+Budweiser,Magnum,Beer,650,240,premium,high
+Budweiser,Mild,Beer,650,220,premium,medium
+Tuborg,Strong,Beer,650,175,regular,medium
+Tuborg,Green,Beer,500,145,regular,low
+Bira 91,White,Beer,330,160,premium,low
+Bira 91,Blonde,Beer,500,190,premium,low
+Corona,Extra,Beer,330,290,luxury,dead
+Old Monk,XXX,Rum,180,150,economy,high
+Old Monk,XXX,Rum,375,300,economy,medium
+Old Monk,XXX,Rum,750,590,economy,high
+McDowell's No.1,Celebration,Rum,180,145,economy,medium
+McDowell's No.1,Celebration,Rum,750,570,economy,medium
+Bacardi,Carta Blanca,Rum,180,280,premium,medium
+Bacardi,Carta Blanca,Rum,750,1150,premium,low
+Bacardi,Limon,Rum,750,1250,premium,dead
+Magic Moments,Pure Grain,Vodka,180,190,regular,medium
+Magic Moments,Pure Grain,Vodka,750,760,regular,medium
+Magic Moments,Green Apple,Vodka,750,820,regular,low
+Romanov,,Vodka,180,135,economy,medium
+Smirnoff,Triple Distilled,Vodka,180,310,premium,medium
+Smirnoff,Triple Distilled,Vodka,750,1280,premium,low
+Absolut,,Vodka,1000,3100,luxury,dead
+Mansion House,XO,Brandy,180,180,regular,medium
+Mansion House,XO,Brandy,750,720,regular,medium
+Honey Bee,,Brandy,180,135,economy,low
+Honey Bee,,Brandy,750,530,economy,low
+Morpheus,XO,Brandy,750,1050,premium,low
+Morpheus,Blue XO,Brandy,750,1250,premium,dead
+Blue Riband,,Gin,180,140,economy,low
+Blue Riband,,Gin,750,550,economy,low
+Greater Than,London Dry,Gin,750,1350,premium,medium
+Bombay Sapphire,,Gin,750,2850,luxury,dead
+Sula,Chenin Blanc,Wine,750,895,premium,medium
+Sula,Shiraz Cabernet,Wine,750,950,premium,low
+Fratelli,Sette,Wine,750,2100,luxury,dead
