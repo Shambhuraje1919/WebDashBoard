@@ -143,7 +143,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
             <div className="line-grid">
               <label className="lbl grow">Product {i + 1}
                 <AutoInput inputClassName="inp" value={texts[l.key] ?? p?.name ?? ''} options={productOptions}
-                  placeholder="Type to search, e.g. king or demo whi qua" autoFocus={!l.product_id && i === lines.length - 1 && i > 0}
+                  placeholder="Type to search, e.g. king or old monk 180" autoFocus={!l.product_id && i === lines.length - 1 && i > 0}
                   onChange={t => typeProduct(l.key, t)} onPick={o => { if (o.value) { pickProduct(l.key, o.value); setTimeout(() => document.getElementById(`cases-${l.key}`)?.focus(), 40); } }} />
               </label>
               <label className="lbl">Case of

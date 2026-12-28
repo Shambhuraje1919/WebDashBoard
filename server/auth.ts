@@ -8,7 +8,7 @@ const USERS = 'data/users.json';
 const SESSIONS = 'data/sessions.json';
 const COOKIE = 'ov_session';
 const TTL_MS = 7 * 24 * 3600_000;
-const DEMO = { username: 'demo', name: 'Demo Owner', role: 'Owner' };
+const DEMO = { username: 'demo', name: 'Rajesh Patil', role: 'Owner' };
 export const demoEnabled = () => process.env.DEMO_LOGIN !== 'false';
 
 interface User { username: string; name: string; role: string; hash: string; salt: string }

@@ -47,7 +47,7 @@ export function AutoInput({ value, onChange, options, onPick, multi, className, 
 
   const taken = useMemo(() => new Set(multi ? head.split(',').map(s => s.trim().toLowerCase()) : []), [head, multi]);
   const matches = useMemo(() => rank(token, options.filter(o => !taken.has(o.label.toLowerCase()))), [token, options, taken]);
-  const exact = matches.length === 1 && matches[0].label === token; // same case too: "demo shop a" still gets fixed to "Demo Shop A"
+  const exact = matches.length === 1 && matches[0].label === token; // same case too: "sharma wine shop" still gets fixed to "Sharma Wine Shop"
   const best = matches[Math.min(active, matches.length - 1)];
   // Ghost only when the suggestion literally continues what was typed.
   const ghost = open && best && token && best.label.toLowerCase().startsWith(token.toLowerCase()) ? best.label.slice(token.length) : '';

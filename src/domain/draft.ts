@@ -1,4 +1,4 @@
-// Scheme draft: what voice / documents fill in (names, rupees), turned into a Scheme (ids, paise).
+﻿// Scheme draft: what voice / documents fill in (names, rupees), turned into a Scheme (ids, paise).
 // Products are described by details and resolved against the catalogue here, so the voice model
 // never needs a lookup round-trip (keeps replies fast).
 import type { Product, Price, Shop, Supplier, Scheme, RangeType, Packing, Unit, PriceKind, DistOmit } from './types';
@@ -99,9 +99,28 @@ export function whichProduct(m: Product[]): string {
   }
 }
 
+/**
+ * When nothing matches, say what does exist: "Old Monk 650 ml nahi hai. Old Monk: 90, 180, 375, 750 ml. Kaunsa?"
+ * or offer to add an unknown brand to the catalogue.
+ */
+export function notFound(desc: ProductDesc, products: Product[]): string {
+  const brandOnly = matchProducts({ brand: desc.brand }, products);
+  const label = [desc.brand, desc.size_name, desc.volume_ml && `${desc.volume_ml} ml`, desc.packing === 'Can' ? 'can' : ''].filter(Boolean).join(' ');
+  if (desc.brand && brandOnly.length) {
+    const brands = [...new Set(brandOnly.map(p => p.brand))];
+    if (brands.length > 1 && !brandOnly.some(p => norm(p.brand) === norm(desc.brand))) return whichProduct(brandOnly);
+    const sizes = [...new Set(brandOnly.map(p => `${p.volume_ml}${p.packing === 'Can' ? ' can' : ''}`))].sort((a, b) => parseInt(a) - parseInt(b));
+    return `${label} nahi hai. ${brands[0]}: ${sizes.slice(0, 6).join(', ')} ml. Kaunsa?`;
+  }
+  return `${label || 'Ye product'} catalog mein nahi hai. Catalog mein add karun?`;
+}
+
 function askFor(b: string, blockers: string[], d: SchemeDraft, cat: Catalog): string | null {
   const has = (k: string) => blockers.some(x => x.startsWith(k));
-  if (b.startsWith('product not in catalogue')) return 'Ye product list mein nahi mila, naam phir se boliye?';
+  if (b.startsWith('product not in catalogue')) {
+    const r = resolveProducts(d, cat.products).find(x => !x.matches.length);
+    return r ? notFound(r.desc, cat.products) : 'Ye product catalog mein nahi hai. Catalog mein add karun?';
+  }
   if (b.startsWith('products')) return 'Kaunsa product?';
   if (b.startsWith('kind')) return 'Free bottle wala scheme hai, rate wala, ya target?';
   if (b.startsWith('given_by')) {
@@ -219,12 +238,12 @@ export function buildScheme(d: SchemeDraft, cat: Catalog): { scheme: DistOmit<Sc
       need(Number(s.value) > 0, `slab ${i + 1} value`);
     });
     const first = [...(d.slabs ?? [])].sort((a, b) => a.min_qty - b.min_qty)[0];
-    if (first && first.min_qty > 0) need(d.below_first, 'below first slab: normal price? (O10)');
+    if (first && first.min_qty > 1) need(d.below_first, 'below first slab: normal price? (O10)'); // from bottle 0/1: nothing below
     if (d.method === 'STEP' && d.upto) need(d.above_last, `above ${d.upto}: last slab price or normal price? (O10)`);
     return { blockers, scheme: { ...base, kind: 'RATE', method: d.method ?? 'STEP',
       slabs: (d.slabs ?? []).map(s => ({ min_qty: Number(s.min_qty), price_kind: s.price_kind,
         value: s.price_kind === 'PERCENT_OFF' ? Number(s.value) : paise(s.value) })),
-      upto: d.upto ? Number(d.upto) : null, above_last: d.above_last ?? null, below_first: d.below_first ?? (first?.min_qty ? null : 'normal') } };
+      upto: d.upto ? Number(d.upto) : null, above_last: d.above_last ?? null, below_first: d.below_first ?? (first && first.min_qty > 1 ? null : 'normal') } };
   }
 
   if (d.kind === 'TARGET') {

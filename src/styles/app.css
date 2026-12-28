@@ -348,3 +348,39 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 .pager .icon-btn:disabled { opacity: .35; cursor: default; }
 .cat-search { width: 100%; margin-bottom: 12px; }
 @media (max-width: 767px) { .pager .pg { min-width: 40px; height: 40px; } }
+
+/* ============ Catalog spreadsheet (DSA-Web "DSA codes" grid) ============ */
+.catalog-sheet { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; }
+.sheet-tabs { display: flex; gap: var(--s-6); border-bottom: 1px solid var(--border); padding: 0 var(--s-2); overflow-x: auto; }
+.sheet-tabs button { border: 0; background: none; padding: 10px 2px 12px; font-size: var(--fs-16); color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+.sheet-tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
+.sheet-bar { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
+.sheet-bar .search { max-width: 340px; }
+.sheet { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-3); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.sheet-scroll { overflow: auto; max-height: calc(100dvh - 260px); }
+.sheet table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: var(--fs-13); }
+.sheet th { position: sticky; top: 0; z-index: 1; background: var(--canvas); text-align: left; font-weight: 600; font-size: var(--fs-12); letter-spacing: .02em; padding: 12px 8px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); white-space: nowrap; }
+.sheet td { border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); padding: 0; height: 40px; min-width: 110px; }
+.sheet th.wide, .sheet td:has(> .sheet-in[data-c="name"]) { min-width: 240px; }
+.sheet .sr { background: var(--canvas); color: var(--text-muted); text-align: center; min-width: 64px; width: 64px; font-weight: 500; }
+.sheet th.sr { font-weight: 500; }
+.sheet .act { min-width: 44px; width: 44px; text-align: center; border-right: 0; }
+.sheet .ro { padding: 0 10px; }
+.sheet tr.blank td:not(.sr) { background: var(--surface); }
+.sheet-in { width: 100%; height: 40px; border: 0; background: transparent; padding: 0 10px; font-size: var(--fs-13); border-radius: 0; }
+.sheet-in:focus { outline: 2px solid var(--brand-500); outline-offset: -2px; background: var(--surface); }
+.sheet-in::placeholder { color: var(--text-muted); }
+select.sheet-in { appearance: auto; cursor: pointer; }
+.sheet-foot { display: flex; align-items: center; gap: var(--s-3); padding: 8px var(--s-4); border-top: 1px solid var(--border); background: var(--canvas); }
+.sheet-foot .pager { margin: 0; }
+.sheet-status { text-align: right; font-size: var(--fs-13); }
+@media (max-width: 720px) { .sheet-scroll { max-height: calc(100dvh - 380px); } .sheet-tabs { gap: var(--s-4); } .sheet-tabs button { font-size: var(--fs-14); } }
+
+/* ============ Voice typing: a cursor types what the voice filled ============ */
+.vcursor { position: fixed; left: 0; top: 0; z-index: 50; width: 2px; border-radius: 1px; background: var(--brand-500); pointer-events: none; opacity: 0; transition: transform .22s ease, opacity .2s; }
+.vcursor.on { opacity: 1; animation: vblink 1s steps(1) infinite; }
+@keyframes vblink { 50% { background: transparent; } }
+.vtyping { background-color: var(--brand-50) !important; box-shadow: inset 0 0 0 1px var(--brand-500); transition: background-color .2s; }
+.vtype-chip { animation: vchip .6s steps(12) both; }
+@keyframes vchip { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) { .vcursor { display: none; } .vtype-chip { animation: none; } }

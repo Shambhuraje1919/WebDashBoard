@@ -27,6 +27,7 @@ interface S {
   go: (s: Screen) => void;
   po: PODraft;
   setPO: (p: Partial<PODraft> | ((p: PODraft) => Partial<PODraft>)) => void;
+  schemeQuery: string; // voice asks the Schemes page to show one scheme
   poSavedTick: number; // bumped when a PO is saved elsewhere (voice) so the list reloads
   bumpPOSaved: () => void;
   draft: SchemeDraft;
@@ -57,6 +58,7 @@ export const useStore = create<S>(set => ({
   go: screen => { sessionStorage.setItem('screen', screen); set({ screen }); },
   po: emptyPO(),
   setPO: p => set(s => ({ po: { ...s.po, ...(typeof p === 'function' ? p(s.po) : p) } })),
+  schemeQuery: '',
   poSavedTick: 0,
   bumpPOSaved: () => set(s => ({ poSavedTick: s.poSavedTick + 1 })),
   draft: {}, flash: {}, documents: [], voice: 'off', latencyMs: null, lines: [], error: null, catalog: null, schemes: [],

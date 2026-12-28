@@ -7,6 +7,7 @@ import { rms, type Driver, type VoiceSession } from './types';
 import { vlog, vlogFlush, vlogStart } from './log';
 
 const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
+const ECHO_RMS = 0.08;   // while the assistant talks, only louder (direct) speech gets through
 
 export class GeminiVoice implements Driver {
   private session: Session | null = null;
@@ -98,6 +99,13 @@ export class GeminiVoice implements Driver {
     const level = Math.sqrt(sum / pcm.length) / 32768;
     const st = useStore.getState();
     const now = performance.now();
+    // Echo guard: while the assistant is speaking (and 300 ms after), the speaker leaks into the mic and the
+    // model "hears itself". Send silence then, unless the owner is clearly louder (barge-in still works).
+    const playing = this.sources.size > 0 || this.ctx.currentTime < this.nextTime + 0.3;
+    if (playing && level < ECHO_RMS) {
+      this.session.sendRealtimeInput({ audio: { data: toB64(new Uint8Array(ab.byteLength)), mimeType: 'audio/pcm;rate=16000' } });
+      return;
+    }
     if (level > SPEECH_RMS) {
       this.lastVoiceAt = now;
       if (st.voice === 'idle' || st.voice === 'thinking') st.setVoice('listening');

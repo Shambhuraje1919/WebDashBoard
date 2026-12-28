@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Trash2, Pause, Play } from 'lucide-react';
 import { api, refreshData } from '../utils/api';
 import { useStore } from '../utils/store';
@@ -23,6 +23,9 @@ export function Schemes({ toast }: { toast: (m: string) => void }) {
   const schemes = useStore(s => s.schemes);
   const catalog = useStore(s => s.catalog);
   const [q, setQ] = useState('');
+  // Voice "ye wali scheme dikhao": filter the list to that scheme.
+  const sq = useStore(s => s.schemeQuery);
+  useEffect(() => { if (sq) { setQ(sq); setF('All'); useStore.setState({ schemeQuery: '' }); } }, [sq]);
   const [f, setF] = useState<(typeof FILTERS)[number]>('All');
   const pname = (id: string) => catalog?.products.find(p => p.id === id)?.name ?? id;
   const names = (ids: string[], list: { id: string; name: string }[] = []) =>

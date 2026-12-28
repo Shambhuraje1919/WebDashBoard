@@ -43,17 +43,17 @@ export function seedDemo() {
   const last = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
   const start = `${ym}-01`, end = `${ym}-${String(last).padStart(2, '0')}`;
 
-  shops.insert({ id: 'shop-a', name: 'Demo Shop A' });
-  shops.insert({ id: 'shop-b', name: 'Demo Shop B' });
-  suppliers.insert({ id: 'sup-y', name: 'Demo Supplier Y' });
-  suppliers.insert({ id: 'sup-z', name: 'Demo Supplier Z' });
+  shops.insert({ id: 'shop-a', name: 'Patil Wines' });
+  shops.insert({ id: 'shop-b', name: 'Sharma Wine Shop' });
+  suppliers.insert({ id: 'sup-y', name: 'Kulkarni Distributors' });
+  suppliers.insert({ id: 'sup-z', name: 'Deshmukh Traders' });
 
-  const P = (p: Omit<Product, 'company'>) => products.insert({ company: 'Demo Co X', ...p });
-  P({ id: 'demo-wq', sku: 'DEMO-WQ750', brand: 'Demo Whiskey', category: 'Whiskey', name: 'Demo Whiskey Quarter 750 ml', size_name: 'Quarter', volume_ml: 750, type: 'Regular', packing: 'Bottle', case_sizes: [12] });
-  P({ id: 'demo-wp', sku: 'DEMO-WP375', brand: 'Demo Whiskey', category: 'Whiskey', name: 'Demo Whiskey Pint 375 ml', size_name: 'Pint', volume_ml: 375, type: 'Regular', packing: 'Bottle', case_sizes: [24] });
-  P({ id: 'demo-vq', sku: 'DEMO-VQ750', brand: 'Demo Vodka', category: 'Vodka', name: 'Demo Vodka Quarter 750 ml', size_name: 'Quarter', volume_ml: 750, type: 'Regular', packing: 'Bottle', case_sizes: [12] });
-  P({ id: 'demo-bc', sku: 'DEMO-B500C', brand: 'Demo Beer', category: 'Beer', name: 'Demo Beer 500 ml Can', size_name: null, volume_ml: 500, type: null, packing: 'Can', case_sizes: [24] });
-  P({ id: 'demo-bb', sku: 'DEMO-B650B', brand: 'Demo Beer', category: 'Beer', name: 'Demo Beer 650 ml Bottle', size_name: null, volume_ml: 650, type: null, packing: 'Bottle', case_sizes: [12] });
+  const P = (p: Omit<Product, 'company'>) => products.insert({ company: 'Rajwada Distillers', ...p });
+  P({ id: 'demo-wq', sku: 'RJW-Q750', brand: 'Rajwada Whiskey', category: 'Whiskey', name: 'Rajwada Whiskey Quarter 750 ml', size_name: 'Quarter', volume_ml: 750, type: 'Regular', packing: 'Bottle', case_sizes: [12] });
+  P({ id: 'demo-wp', sku: 'RJW-P375', brand: 'Rajwada Whiskey', category: 'Whiskey', name: 'Rajwada Whiskey Pint 375 ml', size_name: 'Pint', volume_ml: 375, type: 'Regular', packing: 'Bottle', case_sizes: [24] });
+  P({ id: 'demo-vq', sku: 'SHV-Q750', brand: 'Sahyadri Vodka', category: 'Vodka', name: 'Sahyadri Vodka Quarter 750 ml', size_name: 'Quarter', volume_ml: 750, type: 'Regular', packing: 'Bottle', case_sizes: [12] });
+  P({ id: 'demo-bc', sku: 'SHB-500C', brand: 'Sher Beer', category: 'Beer', name: 'Sher Beer 500 ml Can', size_name: null, volume_ml: 500, type: null, packing: 'Can', case_sizes: [24] });
+  P({ id: 'demo-bb', sku: 'SHB-650B', brand: 'Sher Beer', category: 'Beer', name: 'Sher Beer 650 ml Bottle', size_name: null, volume_ml: 650, type: null, packing: 'Bottle', case_sizes: [12] });
 
   const pr = (product_id: string, supplier_id: string, case_size: number, b: number, c: number) =>
     prices.insert({ id: priceId({ product_id, supplier_id, case_size }), product_id, supplier_id, case_size, bottle_paise: b * 100, case_paise: c * 100 });
@@ -64,11 +64,11 @@ export function seedDemo() {
   pr('demo-bc', 'central', 24, 140, 3200);
   pr('demo-bb', 'central', 12, 180, 2050);
 
-  const common = { given_by: 'Demo Co X', given_by_kind: 'company' as const, start_date: start, end_date: end, suppliers: ['*'], shops: ['*'], combine: null, status: 'active' as const, notes: 'Demo data' };
-  schemes.insert({ ...common, id: 'demo-a', name: 'Demo: Buy 10 get 2', kind: 'FREE_GOODS', product_ids: ['demo-wq'], buy_unit: 'UNIT', buy_qty: 10, free_qty: 2, free_unit: 'UNIT', free_product_id: 'same', case_size: null });
-  schemes.insert({ ...common, id: 'demo-b', name: 'Demo: Buy 2 cases get 6 bottles', kind: 'FREE_GOODS', product_ids: ['demo-wq'], buy_unit: 'CASE', buy_qty: 2, free_qty: 6, free_unit: 'UNIT', free_product_id: 'same', case_size: 12 });
-  schemes.insert({ ...common, id: 'demo-c', name: 'Demo: ₹30 off every bottle from 48', kind: 'RATE', product_ids: ['demo-wq'], method: 'WHOLE', slabs: [{ min_qty: 48, price_kind: 'AMOUNT_OFF', value: 3000 }], upto: null, above_last: null, below_first: 'normal' });
-  schemes.insert({ ...common, id: 'demo-d', name: 'Demo: Monthly target', kind: 'TARGET', product_ids: ['demo-wq'], unit: 'UNIT', case_size: null, levels: [{ target: 200, benefit_text: 'Level 1 reward (supplier to confirm)' }, { target: 400, benefit_text: 'Level 2 reward (supplier to confirm)' }] });
+  const common = { given_by: 'Rajwada Distillers', given_by_kind: 'company' as const, start_date: start, end_date: end, suppliers: ['*'], shops: ['*'], combine: null, status: 'active' as const, notes: 'Sample data' };
+  schemes.insert({ ...common, id: 'demo-a', name: 'Rajwada Whiskey: Buy 10 get 2', kind: 'FREE_GOODS', product_ids: ['demo-wq'], buy_unit: 'UNIT', buy_qty: 10, free_qty: 2, free_unit: 'UNIT', free_product_id: 'same', case_size: null });
+  schemes.insert({ ...common, id: 'demo-b', name: 'Rajwada Whiskey: Buy 2 cases get 6 bottles', kind: 'FREE_GOODS', product_ids: ['demo-wq'], buy_unit: 'CASE', buy_qty: 2, free_qty: 6, free_unit: 'UNIT', free_product_id: 'same', case_size: 12 });
+  schemes.insert({ ...common, id: 'demo-c', name: 'Rajwada Whiskey: ₹30 off every bottle from 48', kind: 'RATE', product_ids: ['demo-wq'], method: 'WHOLE', slabs: [{ min_qty: 48, price_kind: 'AMOUNT_OFF', value: 3000 }], upto: null, above_last: null, below_first: 'normal' });
+  schemes.insert({ ...common, id: 'demo-d', name: 'Rajwada Whiskey: Monthly target', kind: 'TARGET', product_ids: ['demo-wq'], unit: 'UNIT', case_size: null, levels: [{ target: 200, benefit_text: 'Level 1 reward (supplier to confirm)' }, { target: 400, benefit_text: 'Level 2 reward (supplier to confirm)' }] });
   targetCounts.set({ 'demo-d': { total: 170, by_po: { 'demo-earlier': 170 } } });
   console.log('[seed] demo catalogue, prices and schemes created');
 }

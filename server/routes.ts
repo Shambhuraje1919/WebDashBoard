@@ -65,6 +65,8 @@ routes.patch('/schemes/:id', (req, res) => {
   const patch: Record<string, unknown> = {};
   if (b.start_date !== undefined) { if (!date(b.start_date)) return bad(res, 'start_date must be YYYY-MM-DD'); patch.start_date = b.start_date; }
   if (b.end_date !== undefined) { if (!date(b.end_date)) return bad(res, 'end_date must be YYYY-MM-DD'); patch.end_date = b.end_date; }
+  if (typeof b.given_by === 'string' && b.given_by.trim()) patch.given_by = b.given_by.trim();
+  if (b.given_by_kind === 'company' || b.given_by_kind === 'supplier') patch.given_by_kind = b.given_by_kind;
   const start = (patch.start_date ?? cur.start_date) as string, end = (patch.end_date ?? cur.end_date) as string;
   if (start > end) return bad(res, 'start_date is after end_date');
   const draft = cur.draft ? { ...cur.draft, ...patch } : undefined;
