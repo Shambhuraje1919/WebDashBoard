@@ -11,6 +11,8 @@ const URL = (process.env.SUPABASE_URL || '').replace(/\/$/, '');
 const KEY = process.env.SUPABASE_SERVICE_KEY || '';
 const SHOP = process.env.SHOP_ID || 'default';
 const BUCKET = 'docs';
+// The real shop keeps its files at the bucket root; any other copy (SHOP_ID=dev...) in its own folder, so a cleanup there never deletes the shop's files.
+const DIR = SHOP === 'default' ? '' : `${SHOP}/`;
 const DATA = 'data', UPLOADS = 'uploads';
 export const cloudOn = !!(URL && KEY);
 
@@ -97,13 +99,13 @@ async function pullDocs() {
   await call(`${URL}/storage/v1/bucket`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: BUCKET, name: BUCKET, public: false }) })
     .catch(e => { if (!/already exists|409|Duplicate/i.test((e as Error).message)) throw e; });
   const list: { name: string }[] = await (await call(`${URL}/storage/v1/object/list/${BUCKET}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 10000 }) })).json();
-  const remote = new Set(list.map(f => f.name));
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: DIR, limit: 10000 }) })).json();
+  const remote = new Set(list.filter(f => (f as { id?: string }).id).map(f => f.name)); // id null = a folder
   let n = 0;
   for (const f of remote) {
     const out = path.join(UPLOADS, f);
     if (fs.existsSync(out)) continue;
-    fs.writeFileSync(out, Buffer.from(await (await call(`${URL}/storage/v1/object/${BUCKET}/${encodeURIComponent(f)}`)).arrayBuffer()));
+    fs.writeFileSync(out, Buffer.from(await (await call(`${URL}/storage/v1/object/${BUCKET}/${DIR}${encodeURIComponent(f)}`)).arrayBuffer()));
     n++;
   }
   // First run: upload documents the schemes point to that Storage does not have yet.
@@ -119,7 +121,7 @@ async function pullDocs() {
 async function putDoc(name: string) {
   const ext = name.split('.').pop() ?? '';
   const type = ext === 'pdf' ? 'application/pdf' : ext === 'jpg' ? 'image/jpeg' : 'application/octet-stream';
-  await call(`${URL}/storage/v1/object/${BUCKET}/${encodeURIComponent(name)}`, {
+  await call(`${URL}/storage/v1/object/${BUCKET}/${DIR}${encodeURIComponent(name)}`, {
     method: 'POST', headers: { 'Content-Type': type, 'x-upsert': 'true' }, body: fs.readFileSync(path.join(UPLOADS, name)) });
 }
 
@@ -132,6 +134,6 @@ export function cloudDoc(name: string) {
 /** Unused documents removed by the cleanup: remove them from Storage too. */
 export function cloudDocGone(names: string[]) {
   if (!cloudOn || !ready || !names.length) return;
-  call(`${URL}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: names }) })
+  call(`${URL}/storage/v1/object/${BUCKET}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: names.map(n => DIR + n) }) })
     .catch(e => console.warn('[cloud] doc delete failed:', e.message));
 }
