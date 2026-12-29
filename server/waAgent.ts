@@ -238,8 +238,7 @@ If the message is a greeting or unclear, say in one line what you can do: bikri 
 Never change a number the user said. Amounts are rupees ("5 hazaar" = 5000).`;
 }
 
-async function gemini(body: object) {
-  const model = process.env.WA_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+export async function gemini(body: object, model = process.env.WA_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite') {
   for (let i = 0; i < 3; i++) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
       method: 'POST', headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY || '', 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -247,6 +246,7 @@ async function gemini(body: object) {
     const d = await r.json();
     if (r.ok) return d;
     if (![429, 500, 503].includes(r.status) || i === 2) throw new Error(d?.error?.message || `Gemini ${r.status}`);
+    fs.appendFile('data/voice-log.jsonl', JSON.stringify({ call: 'gemini', t: 0, ev: 'retry', status: r.status, model, try: i + 1 }) + '\n', () => {});
     await new Promise(res => setTimeout(res, 800 * (i + 1)));
   }
 }

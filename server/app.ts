@@ -12,12 +12,24 @@ import { createSession, availableProviders } from './voiceSession.js';
 import { extractScheme } from './extract.js';
 import { keepDoc, docFile, cleanUploads } from './docs.js';
 import { waStatus, waConnect, waLogout, waSendDocument, waResume, setIncoming } from './whatsapp.js';
-import { handleWhatsApp, tryChat, whoIs } from './waAgent.js';
+import { handleWhatsApp, tryChat, whoIs, gemini } from './waAgent.js';
+import { textInstructions, geminiTools } from './voiceConfig.js';
 import { suppliers } from './data.js';
 import { authRoutes, authMiddleware } from './auth.js';
 
 const app = express();
 app.set('trust proxy', 1); // behind Render's proxy: req.secure reflects HTTPS
+// The mobile app (freedive-mobile) runs on its own address and signs in with a Bearer token (no cookies).
+// Allowed: the dev app on port 5174 and any address in MOBILE_ORIGINS (comma separated).
+const MOBILE_ORIGINS = new Set((process.env.MOBILE_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
+app.use((req, res, next) => {
+  const o = req.headers.origin;
+  if (o && (MOBILE_ORIGINS.has(o) || /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):5174$/.test(o))) {
+    res.set({ 'Access-Control-Allow-Origin': o, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE' });
+    if (req.method === 'OPTIONS') return void res.sendStatus(204);
+  }
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 
 app.use((_req, res, next) => {
@@ -35,6 +47,21 @@ app.use('/api', authMiddleware);
 app.post('/api/voice/session', async (req, res) => {
   try {
     res.json({ ...(await createSession(String(req.query.provider || ''))), providers: availableProviders() });
+  } catch (e: any) {
+    res.status(502).json({ error: e.message });
+  }
+});
+
+// Text mode: the phone turns speech into text; this sends the conversation to Gemini (text in, text or tool calls out).
+// The key stays here; tools run in the browser exactly as in Live voice. Body: { contents } (Gemini format).
+app.post('/api/voice/turn', async (req, res) => {
+  const contents = Array.isArray(req.body?.contents) ? req.body.contents.slice(-40) : [];
+  if (!contents.length) return res.status(400).json({ error: 'contents required' });
+  try {
+    const t0 = Date.now();
+    const d = await gemini({ systemInstruction: { parts: [{ text: textInstructions() }] }, contents, tools: geminiTools(),
+      generationConfig: { temperature: 0.2, thinkingConfig: { thinkingLevel: 'minimal' } } }, process.env.TEXT_MODEL || undefined);
+    res.json({ parts: d?.candidates?.[0]?.content?.parts ?? [], ms: Date.now() - t0 });
   } catch (e: any) {
     res.status(502).json({ error: e.message });
   }

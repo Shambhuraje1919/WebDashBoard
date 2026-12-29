@@ -16,7 +16,9 @@ const STATUS: Record<Eval['status'], string> = {
 };
 
 function paidFree(l: POLine, p: Product | undefined, chosen: Eval | undefined) {
-  const paid = [l.cases && `${l.cases} ${l.cases === 1 ? 'case' : 'cases'}`, l.loose && `${l.loose} ${unitWord(p, l.loose)}`].filter(Boolean).join(' + ');
+  const total = l.cases * l.case_size + l.loose;
+  const paid = [l.cases && `${l.cases} ${l.cases === 1 ? 'case' : 'cases'}`, l.loose && `${l.loose} ${unitWord(p, l.loose)}`].filter(Boolean).join(' + ')
+    + (l.cases && l.case_size ? ` = ${total} ${unitWord(p, total)}` : ''); // "12 cases + 21 bottles = 165 bottles"
   if (!chosen?.free?.qty) return paid ? `${paid} paid` : '';
   const f = chosen.free;
   return `${paid} paid, ${f.qty} ${f.unit === 'CASE' ? (f.qty === 1 ? 'case' : 'cases') : unitWord(p, f.qty)} free`;
@@ -220,7 +222,9 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
                     <div className="small muted">{e.calc} {e.counted.unit} · {e.benefit_note}</div>
                     {e.scheme.kind === 'TARGET' && (() => {
                       const top = Math.max(...e.scheme.levels.map(x => x.target));
-                      return <div className="bar"><i style={{ width: `${Math.min(100, (e.counted.qty / top) * 100)}%` }} />{e.scheme.levels.map(x => <span key={x.target} className="tick" style={{ left: `${(x.target / top) * 100}%` }} title={String(x.target)} />)}</div>;
+                      // Colour by distance to the first target: far = red, half-way = yellow, close or reached = green.
+                      const r = e.counted.qty / Math.min(...e.scheme.levels.map(x => x.target));
+                      return <div className={`bar ${r >= 0.9 ? 'near' : r >= 0.5 ? 'mid' : 'far'}`}><i style={{ width: `${Math.min(100, (e.counted.qty / top) * 100)}%` }} />{e.scheme.levels.map(x => <span key={x.target} className="tick" style={{ left: `${(x.target / top) * 100}%` }} title={String(x.target)} />)}</div>;
                     })()}
                     {e.more && <div className="small more">↑ {e.more.text}</div>}
                   </div>

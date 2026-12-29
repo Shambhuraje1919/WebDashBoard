@@ -239,7 +239,12 @@ function target(s: TargetScheme, line: POLine, ctx: Ctx): Eval {
     free: null,
     benefit: null, // O8: no rupee value, no ranking
     benefit_note: reached.length ? `Level ${reached.length} reached: ${reached[reached.length - 1].benefit_text}` : 'Not calculated',
-    calc: `${before} + ${lineQty} = ${total}`,
+    // "7 cases + 12 bottles = 96"; earlier POs in the period only when there are some.
+    calc: [
+      s.unit === 'UNIT' && line.cases && line.loose ? `${line.cases} ${line.cases === 1 ? 'case' : 'cases'} + ${line.loose} ${word(p, 'UNIT', line.loose)}`
+        : s.unit === 'UNIT' && line.cases ? `${line.cases} ${line.cases === 1 ? 'case' : 'cases'}` : `${lineQty} ${u(lineQty)}`,
+      before ? `earlier ${before} ${u(before)}` : '',
+    ].filter(Boolean).join(' + ') + ` = ${total}`,
     more: next ? { qty: next.target - total, unit: u(next.target - total), extra_cost: null, new_benefit: null,
       text: `${next.target - total} more ${u(next.target - total)} for level ${levels.indexOf(next) + 1} (${next.target})` } : null,
   };

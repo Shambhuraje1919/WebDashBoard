@@ -224,7 +224,8 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 .more { color: var(--brand-600); }
 .target { margin-top: var(--s-3); padding: 12px 14px; border: 1px dashed var(--border-strong); border-radius: var(--r-3); display: flex; flex-direction: column; gap: 4px; }
 .bar { position: relative; height: 6px; background: var(--canvas); border-radius: var(--r-pill); margin: 6px 0; }
-.bar i { position: absolute; inset: 0 auto 0 0; background: var(--warning); border-radius: var(--r-pill); transition: width .3s; }
+.bar i { position: absolute; inset: 0 auto 0 0; background: var(--warning); border-radius: var(--r-pill); transition: width .3s, background-color .3s; }
+.bar.far i { background: var(--danger); } .bar.mid i { background: var(--warning); } .bar.near i { background: var(--success); }
 .bar .tick { position: absolute; top: -3px; width: 2px; height: 12px; background: var(--text-muted); border-radius: 1px; transform: translateX(-1px); }
 .po-foot { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
 .sticky-foot { position: sticky; bottom: calc(-1 * var(--s-6)); z-index: 4; background: var(--canvas); padding: var(--s-3) 0; margin: 0 0 calc(-1 * var(--s-3)); border-top: 1px solid var(--border); }

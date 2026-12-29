@@ -233,14 +233,27 @@ export function toGemini(s: any): any {
   return out;
 }
 
+/** The tool list in Gemini's format: same tools for Live voice and text mode. */
+export const geminiTools = () => [{
+  functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description,
+    ...(Object.keys((t.parameters as { properties: object }).properties).length ? { parameters: toGemini(t.parameters) } : {}) })),
+}];
+
+/** Text mode (phone speech-to-text in, text out, no audio): same instructions plus how replies are shown. */
+export function textInstructions() {
+  const lang = profile.get().lang;
+  const script = lang === 'hinglish' ? 'Write replies in Hinglish, in Latin letters.'
+    : `Write replies in ${lang === 'marathi' ? 'Marathi' : 'Hindi'}, in Devanagari letters; keep brand names, sizes and numbers in English letters and digits.`;
+  return instructions() + `
+TEXT MODE: nothing you say is spoken. Your reply is shown on screen as a short caption, so reply with the same few words you would say (one short line), never more. "Say exactly" means write exactly that line. ${script}
+The owner's words come from the phone's speech-to-text: they may be in Devanagari, misspelled, or have numbers as words (do = 2, paanch = 5, पेटी = case). Read them as speech: match product, supplier and brand names by sound.`;
+}
+
 export function geminiLiveConfig() {
   return {
     responseModalities: ['AUDIO'],
     systemInstruction: instructions(),
-    tools: [{
-      functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description,
-        ...(Object.keys((t.parameters as { properties: object }).properties).length ? { parameters: toGemini(t.parameters) } : {}) })),
-    }],
+    tools: geminiTools(),
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: profile.get().voice || process.env.GEMINI_VOICE || 'Aoede' } } },
     realtimeInputConfig: {
       automaticActivityDetection: {

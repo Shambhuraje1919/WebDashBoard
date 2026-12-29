@@ -39,6 +39,8 @@ export async function openShop(tab: ShopTab) {
 function product(d: ProductDesc | undefined): Product | string {
   let m = matchProducts(d ?? {}, cat().products);
   if (!m.length && d && (d.type || d.category)) m = matchProducts({ ...d, type: undefined, category: undefined }, cat().products);
+  // "Old Monk full" can arrive as Quarter + 750 ml: the ml number is what was said, the size name a guess.
+  if (!m.length && d && d.size_name && d.volume_ml) m = matchProducts({ ...d, type: undefined, category: undefined, size_name: undefined }, cat().products);
   if (m.length === 1) return m[0];
   return m.length ? whichProduct(m) : notFound(d ?? {}, cat().products);
 }
