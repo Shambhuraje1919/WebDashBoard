@@ -13,7 +13,7 @@ import { extractScheme } from './extract.js';
 import { keepDoc, docFile, cleanUploads } from './docs.js';
 import { waStatus, waConnect, waLogout, waSendDocument, waResume, setIncoming } from './whatsapp.js';
 import { handleWhatsApp, tryChat, whoIs, gemini } from './waAgent.js';
-import { textInstructions, geminiTools } from './voiceConfig.js';
+import { textInstructions, geminiTools, HEARD } from './voiceConfig.js';
 import { suppliers } from './data.js';
 import { authRoutes, authMiddleware } from './auth.js';
 
@@ -31,7 +31,9 @@ app.use((req, res, next) => {
   }
   next();
 });
-app.use(express.json({ limit: '1mb' }));
+// Voice turns may carry a short audio clip (mobile app): a bigger limit for that one route only.
+const bigJson = express.json({ limit: '4mb' }), json = express.json({ limit: '1mb' });
+app.use((req, res, next) => (req.path === '/api/voice/turn' ? bigJson : json)(req, res, next));
 
 app.use((_req, res, next) => {
   res.setHeader('Content-Security-Policy',
@@ -58,9 +60,12 @@ app.post('/api/voice/session', async (req, res) => {
 app.post('/api/voice/turn', async (req, res) => {
   const contents = Array.isArray(req.body?.contents) ? req.body.contents.slice(-40) : [];
   if (!contents.length) return res.status(400).json({ error: 'contents required' });
+  // Audio only as short clips of the owner speaking (wav/webm/ogg/mp4).
+  const audioOk = contents.every((c: any) => (c?.parts ?? []).every((p: any) => !p?.inlineData || /^audio\/(wav|webm|ogg|mp4|mpeg)/.test(p.inlineData.mimeType ?? '')));
+  if (!audioOk) return res.status(400).json({ error: 'only audio clips allowed' });
   try {
     const t0 = Date.now();
-    const d = await gemini({ systemInstruction: { parts: [{ text: textInstructions() }] }, contents, tools: geminiTools(),
+    const d = await gemini({ systemInstruction: { parts: [{ text: textInstructions() }] }, contents, tools: geminiTools(HEARD),
       generationConfig: { temperature: 0.2, thinkingConfig: { thinkingLevel: 'minimal' } } }, process.env.TEXT_MODEL || undefined);
     res.json({ parts: d?.candidates?.[0]?.content?.parts ?? [], ms: Date.now() - t0 });
   } catch (e: any) {

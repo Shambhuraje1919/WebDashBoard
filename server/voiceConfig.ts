@@ -233,11 +233,15 @@ export function toGemini(s: any): any {
   return out;
 }
 
-/** The tool list in Gemini's format: same tools for Live voice and text mode. */
-export const geminiTools = () => [{
-  functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description,
-    ...(Object.keys((t.parameters as { properties: object }).properties).length ? { parameters: toGemini(t.parameters) } : {}) })),
+/** The tool list in Gemini's format: same tools for Live voice and text mode (plus extra ones for text mode). */
+export const geminiTools = (...extra: object[]) => [{
+  functionDeclarations: [...TOOLS.map(t => ({ name: t.name, description: t.description,
+    ...(Object.keys((t.parameters as { properties: object }).properties).length ? { parameters: toGemini(t.parameters) } : {}) })), ...extra],
 }];
+
+/** Mobile app: the owner's voice arrives as audio; this is how the model tells the app what it heard (the caption). */
+export const HEARD = { name: 'heard', description: 'The owner\'s exact words from their audio message, shown on screen as their caption. Call it first, in the same reply as any other tool.',
+  parameters: { type: 'OBJECT', properties: { text: { type: 'STRING', description: 'exactly what was said; empty if it was only noise' } }, required: ['text'] } };
 
 /** Text mode (phone speech-to-text in, text out, no audio): same instructions plus how replies are shown. */
 export function textInstructions() {
@@ -246,7 +250,8 @@ export function textInstructions() {
     : `Write replies in ${lang === 'marathi' ? 'Marathi' : 'Hindi'}, in Devanagari letters; keep brand names, sizes and numbers in English letters and digits.`;
   return instructions() + `
 TEXT MODE: nothing you say is spoken. Your reply is shown on screen as a short caption, so reply with the same few words you would say (one short line), never more. "Say exactly" means write exactly that line. ${script}
-The owner's words come from the phone's speech-to-text: they may be in Devanagari, misspelled, or have numbers as words (do = 2, paanch = 5, पेटी = case). Read them as speech: match product, supplier and brand names by sound.`;
+The owner talks to you as AUDIO clips recorded on the phone (typed notes from the app come as text).
+For every audio message: call heard with exactly what they said (${lang === 'hinglish' ? 'Hinglish in Latin letters' : lang === 'marathi' ? 'Marathi in Devanagari, brand names and numbers in English' : 'Hindi in Devanagari, brand names and numbers in English'}), and in that SAME reply call the tool for what they want. Match product, supplier and brand names by sound against the catalogue (paanch = 5, peti = case). If the audio is only noise, background talk or not meant for you, call heard with empty text and nothing else.`;
 }
 
 export function geminiLiveConfig() {
