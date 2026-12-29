@@ -13,8 +13,27 @@ export function expiring(days = 7, schemes: Scheme[] = useStore.getState().schem
 
 export const whenWord = (end: string) => { const d = daysLeft(end); return d <= 0 ? 'aaj' : d === 1 ? 'kal' : `${d} din mein`; };
 
-/** Opening line of a voice call. Mentions expiring schemes once a day, so it never nags. */
-export function greetingNote() {
+/** Opening line of a voice call. First call of the day: a short morning report (sales, stock,
+ *  money due, dry day). Otherwise expiring schemes once a day, so it never nags. */
+export async function greetingNote() {
+  const lang = useStore.getState().profile.lang;
+  const note = await greetingBase();
+  if (lang === 'hinglish') return note;
+  // Speak the opening line in the owner's language too (the quoted line is Hinglish).
+  const said = note.match(/"(.*)"/)?.[1] ?? 'Haan ji, boliye?';
+  return lang === 'marathi'
+    ? `Say this in Marathi only (same meaning, nothing added; "Haan ji, boliye?" = "हो, बोला?"): "${said}"`
+    : `Say this in simple Hindi only (same meaning, nothing added; "Haan ji, boliye?" = "जी, बोलिए?"): "${said}"`;
+}
+
+async function greetingBase() {
+  const bkey = 'brief-said', bday = iso(new Date());
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(bkey) !== bday && useStore.getState().shop) {
+    const { briefingText } = await import('./voice/shopTools');
+    const brief = await briefingText(false);
+    localStorage.setItem(bkey, bday);
+    if (!brief.startsWith('Sab theek')) { localStorage.setItem('expiry-said', bday); return `Say exactly: "Namaste ji. ${brief} Boliye?" Nothing else.`; }
+  }
   const soon = expiring(7);
   const key = 'expiry-said', today = iso(new Date());
   let say = 'Haan ji, boliye?';

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const PAGE_SIZE = 10;
@@ -21,11 +21,22 @@ function numbers(page: number, pages: number): (number | '…')[] {
   return out;
 }
 
+/** Pagers on screen, so voice can turn pages ("next page", "51 se 100 dikhao"). */
+export interface PagerHandle { el: HTMLElement; page: number; pages: number; size: number; total: number; setPage: (n: number) => void }
+export const pagers = new Set<PagerHandle>();
+
 export function Pager({ page, pages, setPage, total, size }: ReturnType<typeof usePage>) {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!ref.current || total <= size) return;
+    const h: PagerHandle = { el: ref.current, page, pages, size, total, setPage };
+    pagers.add(h);
+    return () => { pagers.delete(h); };
+  }, [page, pages, size, total, setPage]);
   if (total <= size) return null;
   const from = page * size + 1, to = Math.min(total, (page + 1) * size);
   return (
-    <nav className="pager" aria-label="Pages">
+    <nav ref={ref} className="pager" aria-label="Pages">
       <span className="small muted">{from}–{to} of {total}</span>
       <span className="grow" />
       <button className="icon-btn" disabled={page === 0} onClick={() => setPage(page - 1)} aria-label="Previous page"><ChevronLeft size={16} /></button>

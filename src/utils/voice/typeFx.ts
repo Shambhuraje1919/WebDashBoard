@@ -61,7 +61,7 @@ export async function animate(before: Snap, screen: string) {
   document.querySelectorAll<HTMLElement>(CHIP).forEach(c => {
     if (!before.chips.has(c.textContent ?? '') && visible(c)) { c.classList.remove('vtype-chip'); void c.offsetWidth; c.classList.add('vtype-chip'); }
   });
-  if (!changed.length) return;
+  if (!changed.length || changed.length > MAX_FIELDS) return; // many at once = rows moved, not typed
 
   const c = caret();
   if (!c.classList.contains('on')) {

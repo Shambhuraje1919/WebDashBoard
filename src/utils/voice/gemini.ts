@@ -12,7 +12,7 @@ const ECHO_RMS = 0.08;   // while the assistant talks, only louder (direct) spee
 const BARGE_RMS = 0.12;  // this loud for ~3 chunks while she talks = the owner is interrupting
 
 /** Transcription sometimes comes back in a stray script; the audio itself is fine. Keep Latin text only. */
-const clean = (t: string) => t.replace(/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}₹]/gu, '').replace(/\s+/g, ' ').trim();
+const clean = (t: string) => t.replace(/<(\w+)>[\s\S]*?<\/\1>|<\/?\w+>/g, '').replace(/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}₹]/gu, '').replace(/\s+/g, ' ').trim();
 
 export class GeminiVoice implements Driver {
   private session: Session | null = null;
@@ -90,7 +90,7 @@ export class GeminiVoice implements Driver {
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    this.note(this.resumeNote ?? greetingNote(), true);
+    (this.resumeNote ? Promise.resolve(this.resumeNote) : greetingNote()).then(t => this.note(t, true));
   }
 
   stop() {

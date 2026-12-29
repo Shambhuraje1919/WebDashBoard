@@ -2,6 +2,7 @@ import { collection, kv } from './store.js';
 import { DEFAULT_SETTINGS, type Settings } from '../src/domain/settings.js';
 import type { Product, Price, Shop, Supplier, Scheme, PO } from '../src/domain/types.js';
 import type { Ctx, PriceIn } from '../src/domain/engine.js';
+import { DEFAULT_PROFILE, type Profile } from '../src/domain/profile.js';
 
 export const products = collection<Product>('products');
 export const prices = collection<Price & { id: string }>('prices');
@@ -10,6 +11,7 @@ export const suppliers = collection<Supplier>('suppliers');
 export const schemes = collection<Scheme>('schemes');
 export const pos = collection<PO>('pos');
 export const settings = kv<Settings>('settings', DEFAULT_SETTINGS);
+export const profile = kv<Profile>('profile', DEFAULT_PROFILE);
 /** Date-range targets: one shared total from all shops; an order counts once, when created. */
 export const targetCounts = kv<Record<string, { total: number; by_po: Record<string, number> }>>('target_counts', {});
 

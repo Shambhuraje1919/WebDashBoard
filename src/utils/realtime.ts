@@ -15,6 +15,9 @@ class Realtime {
   onSave: (() => Promise<string>) | null = null;
 
   /** Fetch a token ahead of time so tapping the orb connects instantly. */
+  /** Drop the ready token: settings that shape the call (language, voice, name) changed. */
+  forgetToken() { this.token = null; }
+
   prefetch() {
     if (!this.token || Date.now() - this.tokenAt > 8 * 60_000) {
       this.tokenAt = Date.now();
@@ -30,6 +33,7 @@ class Realtime {
   async start() {
     if (this.driver || this.starting) return;
     this.starting = true;
+    voiceBus?.postMessage('start'); // only one live voice: any other tab / old copy stops
     const st = useStore.getState();
     st.setError(null);
     st.setVoice('connecting');
@@ -134,5 +138,14 @@ function friendly(e: Error) {
 }
 
 export const rt = new Realtime();
+// One voice at a time across tabs, and an old copy left by a hot reload hangs up.
+const voiceBus = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('freedive-voice') : null;
+if (voiceBus) voiceBus.onmessage = e => { if (e.data === 'start' && rt.connected) rt.stop(); };
+import.meta.hot?.dispose(() => { rt.stop(); voiceBus?.close(); });
 // Dev only: lets a test script type owner lines into a live session (rt.note(text)).
-if (import.meta.env.DEV) (window as unknown as { rt: Realtime }).rt = rt;
+if (import.meta.env.DEV) {
+  // A hot reload can leave an older copy still on the line: hang it up before taking its place.
+  const w = window as unknown as { rt?: Realtime };
+  if (w.rt && w.rt !== rt && w.rt.connected) w.rt.stop();
+  w.rt = rt;
+}

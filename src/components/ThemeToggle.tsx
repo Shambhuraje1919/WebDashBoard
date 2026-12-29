@@ -11,6 +11,13 @@ function apply(t: Theme) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#0B1024' : '#FFFFFF');
 }
 
+/** Set the theme from anywhere (voice); every toggle button follows. */
+export function setTheme(t: Theme) {
+  localStorage.setItem('theme', t);
+  apply(t);
+  window.dispatchEvent(new CustomEvent('themechange', { detail: t }));
+}
+
 export function ThemeToggle({ className = '' }: { className?: string }) {
   const [theme, setTheme] = useState<Theme>(current);
   useEffect(() => {
@@ -18,7 +25,9 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const onChange = () => { if (!localStorage.getItem('theme')) { const t = mq.matches ? 'dark' : 'light'; apply(t); setTheme(t); } };
     mq.addEventListener('change', onChange);
-    return () => mq.removeEventListener('change', onChange);
+    const sync = () => setTheme(current());
+    window.addEventListener('themechange', sync);
+    return () => { mq.removeEventListener('change', onChange); window.removeEventListener('themechange', sync); };
   }, []);
   const flip = () => {
     const t: Theme = theme === 'dark' ? 'light' : 'dark';

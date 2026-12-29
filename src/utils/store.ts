@@ -1,12 +1,16 @@
 import { create } from 'zustand';
 import type { SchemeDraft, Catalog } from '../domain/draft';
-import type { Scheme, POLine, PO } from '../domain/types';
+import type { Scheme, POLine, PO, SchemeDoc } from '../domain/types';
 import type { Settings } from '../domain/settings';
+import type { ShopData } from '../domain/shop';
+import { DEFAULT_PROFILE, type Profile } from '../domain/profile';
 
 export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
 export interface Line { who: 'you' | 'ai'; text: string }
 export type CatalogData = Catalog & { settings: Settings; targets: Record<string, number> };
-export type Screen = 'create' | 'schemes' | 'po' | 'catalog';
+export type Screen = 'create' | 'schemes' | 'po' | 'catalog' | 'shop' | 'settings';
+export type SettingsTab = 'Profile' | 'Orb' | 'Bhasha';
+export type ShopTab = 'Aaj' | 'Stock' | 'Udhaar' | 'Scheme paisa' | 'Register' | 'Dukaan';
 
 /** The PO being written. Kept here (not in the page) so voice can fill it from anywhere. */
 export interface PODraft {
@@ -28,6 +32,13 @@ export interface ShareReq { po: PO; names: { shop: string; supplier: string }; p
 interface S {
   share: ShareReq | null;
   camera: 'off' | 'on' | 'reading';
+  waOpen: boolean; // WhatsApp connect window
+  catalogTab: 'Products' | 'Prices' | 'Shops' | 'Suppliers';
+  shop: ShopData | null; // stock, udhaar, scheme money (Dukaan page)
+  profile: Profile; // owner name, language, orb look (Settings)
+  settingsTab: SettingsTab;
+  shopTab: ShopTab;
+  registerDate: string | null;
   screen: Screen;
   go: (s: Screen) => void;
   po: PODraft;
@@ -38,7 +49,9 @@ interface S {
   bumpPOSaved: () => void;
   draft: SchemeDraft;
   flash: Record<string, number>; // field -> last update time (highlight)
-  documents: { name: string; path: string }[];
+  documents: SchemeDoc[];
+  viewDoc: SchemeDoc | null; // letter viewer
+  call: { name: string; phone?: string } | null; // call / chat a supplier or shop
   voice: VoiceState;
   latencyMs: number | null;
   lines: Line[];
@@ -47,7 +60,7 @@ interface S {
   schemes: Scheme[];
   setDraft: (f: SchemeDraft) => void;
   reset: () => void;
-  addDoc: (d: { name: string; path: string }) => void;
+  addDoc: (d: SchemeDoc) => void;
   setVoice: (v: VoiceState) => void;
   setLatency: (ms: number) => void;
   addLine: (l: Line) => void;
@@ -56,7 +69,7 @@ interface S {
   setSchemes: (s: Scheme[]) => void;
 }
 
-const SCREENS: Screen[] = ['create', 'schemes', 'po', 'catalog'];
+const SCREENS: Screen[] = ['create', 'schemes', 'po', 'catalog', 'shop', 'settings'];
 const savedScreen = sessionStorage.getItem('screen') as Screen;
 
 export const useStore = create<S>(set => ({
@@ -66,6 +79,15 @@ export const useStore = create<S>(set => ({
   setPO: p => set(s => ({ po: { ...s.po, ...(typeof p === 'function' ? p(s.po) : p) } })),
   share: null,
   camera: 'off',
+  waOpen: false,
+  viewDoc: null,
+  call: null,
+  catalogTab: 'Products',
+  shop: null,
+  profile: DEFAULT_PROFILE,
+  settingsTab: 'Profile',
+  shopTab: 'Aaj',
+  registerDate: null,
   schemeQuery: '',
   activity: null,
   poSavedTick: 0,

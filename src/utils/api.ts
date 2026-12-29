@@ -1,7 +1,10 @@
 import type { SchemeDraft } from '../domain/draft';
-import type { Scheme, PO, Product, Price, Shop, Supplier } from '../domain/types';
+import type { Scheme, PO, Product, Price, Shop, Supplier, SchemeDoc } from '../domain/types';
 import type { CatalogData } from './store';
+import type { ShopData, Move, KhataEntry, ClaimPay, ShopInfo } from '../domain/shop';
+import type { Profile } from '../domain/profile';
 
+export interface WAStatus { state: 'off' | 'connecting' | 'qr' | 'open'; qr: string | null; me: string | null }
 export interface User { username: string; name: string; role: string }
 
 // Cookie is primary; the Bearer token is a fallback for embedded browsers (editor preview,
@@ -44,7 +47,7 @@ export const api = {
   voiceLog: (events: unknown[]) => req('/api/voice/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }), keepalive: true }),
   catalog: () => req('/api/catalog').then(r => j<CatalogData>(r)),
   schemes: () => req('/api/schemes').then(r => j<Scheme[]>(r)),
-  saveScheme: (draft: SchemeDraft, status: 'draft' | 'active', documents: { name: string; path: string }[]) =>
+  saveScheme: (draft: SchemeDraft, status: 'draft' | 'active', documents: SchemeDoc[]) =>
     post('/api/schemes', { draft, status, documents }).then(r => j<Scheme>(r)),
   setSchemeStatus: (id: string, status: 'draft' | 'active') =>
     req(`/api/schemes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) }).then(r => j<Scheme>(r)),
@@ -54,7 +57,7 @@ export const api = {
   extract: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    return req('/api/schemes/extract', { method: 'POST', body: fd }).then(r => j<{ fields: SchemeDraft; document: { name: string; path: string } }>(r));
+    return req('/api/schemes/extract', { method: 'POST', body: fd }).then(r => j<{ fields: SchemeDraft; document: SchemeDoc }>(r));
   },
   pos: () => req('/api/pos').then(r => j<PO[]>(r)),
   savePO: (po: Omit<PO, 'id'>, id?: string) =>
@@ -62,12 +65,42 @@ export const api = {
   removePO: (id: string) => req(`/api/pos/${id}`, { method: 'DELETE' }).then(r => j(r)),
   saveProduct: (p: Partial<Product>, id?: string) =>
     (id ? req(`/api/products/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }) : post('/api/products', p)).then(r => j<Product>(r)),
+  removeProducts: (ids: string[]) => post('/api/products/delete-many', { ids }).then(r => j<{ removed: { at: number; row: object }[] }>(r)),
+  restoreProducts: (removed: { at: number; row: object }[]) => post('/api/products/restore-many', { removed }).then(r => j(r)),
   removeProduct: (id: string) => req(`/api/products/${id}`, { method: 'DELETE' }).then(r => j(r)),
   savePrice: (p: Omit<Price, 'id'>) => req('/api/prices', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(r => j<Price>(r)),
   addNamed: (kind: 'shops' | 'suppliers', name: string) => post(`/api/${kind}`, { name }).then(r => j<Shop | Supplier>(r)),
   patchNamed: (kind: 'shops' | 'suppliers', id: string, patch: { name?: string; phone?: string }) =>
     req(`/api/${kind}/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(r => j<Shop | Supplier>(r)),
   restore: (col: 'products' | 'schemes' | 'suppliers' | 'shops' | 'prices', row: object) => post(`/api/restore/${col}`, row).then(r => j(r)),
+  wa: {
+    status: () => req('/api/wa/status').then(r => j<WAStatus>(r)),
+    connect: () => post('/api/wa/connect').then(r => j<WAStatus>(r)),
+    logout: () => post('/api/wa/logout').then(r => j<WAStatus>(r)),
+    sendPO: (supplier_id: string, file: File, text: string) => {
+      const fd = new FormData();
+      fd.append('supplier_id', supplier_id); fd.append('text', text); fd.append('file_name', file.name); fd.append('file', file);
+      return req('/api/wa/send-po', { method: 'POST', body: fd }).then(r => j<{ ok: true; to: string }>(r));
+    },
+  },
+  profile: {
+    get: () => req('/api/profile').then(r => j<Profile>(r)),
+    set: (p: Partial<Omit<Profile, 'orb'>> & { orb?: Partial<Profile['orb']> }) =>
+      req('/api/profile', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(r => j<Profile>(r)),
+  },
+  shop: {
+    get: () => req('/api/shop').then(r => j<ShopData>(r)),
+    addMoves: (rows: Partial<Move>[]) => post('/api/shop/moves', { rows }).then(r => j<{ rows: Move[] }>(r)),
+    delMoves: (ids: string[]) => post('/api/shop/moves/delete', { ids }).then(r => j(r)),
+    receivePO: (id: string) => post(`/api/shop/receive-po/${id}`).then(r => j<{ rows: Move[] }>(r)),
+    addKhata: (e: Partial<KhataEntry>) => post('/api/shop/khata', e).then(r => j<KhataEntry>(r)),
+    khataPhone: (name: string, phone: string) => post('/api/shop/khata/phone', { name, phone }).then(r => j<{ before: { id: string; phone: string }[] }>(r)),
+    delKhata: (id: string) => req(`/api/shop/khata/${id}`, { method: 'DELETE' }).then(r => j(r)),
+    addClaim: (c: Partial<ClaimPay>) => post('/api/shop/claims', c).then(r => j<ClaimPay>(r)),
+    delClaim: (id: string) => req(`/api/shop/claims/${id}`, { method: 'DELETE' }).then(r => j(r)),
+    setInfo: (p: Partial<ShopInfo>) => req('/api/shop/info', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(r => j<ShopInfo>(r)),
+    remind: (phone: string, text: string) => post('/api/shop/remind', { phone, text }).then(r => j(r)),
+  },
   removeNamed: (kind: 'shops' | 'suppliers', id: string) => req(`/api/${kind}/${id}`, { method: 'DELETE' }).then(r => j(r)),
 };
 
@@ -77,4 +110,20 @@ export async function refreshData() {
   const [c, s] = await Promise.all([api.catalog(), api.schemes()]);
   useStore.getState().setCatalog(c);
   useStore.getState().setSchemes(s);
+}
+
+/** Reload owner profile (name, language, orb look). */
+export async function refreshProfile() {
+  const { useStore } = await import('./store');
+  useStore.setState({ profile: await api.profile.get() });
+}
+// A ready voice token carries the old language / voice: drop it whenever the profile changes.
+void import('./store').then(({ useStore }) => useStore.subscribe((s, prev) => {
+  if (s.profile !== prev.profile) void import('./realtime').then(({ rt }) => rt.forgetToken());
+}));
+
+/** Reload the shop book (stock, udhaar, scheme money) into the store. */
+export async function refreshShop() {
+  const { useStore } = await import('./store');
+  useStore.setState({ shop: await api.shop.get() });
 }

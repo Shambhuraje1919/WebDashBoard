@@ -1,5 +1,6 @@
 import express from 'express';
-import { products, prices, shops, suppliers, schemes, pos, settings, targetCounts, priceId, ctxFor } from './data.js';
+import { products, prices, shops, suppliers, schemes, pos, settings, targetCounts, priceId, ctxFor, profile } from './data.js';
+import { mergeProfile } from '../src/domain/profile.js';
 import { evaluateLine, fetchSchemes, validatePO, lineCost } from '../src/domain/engine.js';
 import { toPaise } from '../src/domain/money.js';
 import { buildScheme, type SchemeDraft } from '../src/domain/draft.js';
@@ -8,6 +9,10 @@ import type { Scheme, PO, POLine, Product } from '../src/domain/types.js';
 export const routes = express.Router();
 const bad = (res: express.Response, error: string | string[], code = 400) =>
   res.status(code).json({ error: Array.isArray(error) ? error.join('; ') : error, errors: Array.isArray(error) ? error : [error] });
+
+// ---------- owner profile, language, orb look ----------
+routes.get('/profile', (_req, res) => res.json({ ...profile.get(), orb: { ...profile.get().orb } }));
+routes.patch('/profile', (req, res) => res.json(profile.set(mergeProfile(profile.get(), req.body))));
 
 // ---------- catalogue ----------
 routes.get('/catalog', (_req, res) => res.json({
@@ -26,6 +31,20 @@ function cleanProduct(b: any): Omit<Product, 'id'> | string {
 }
 routes.post('/products', (req, res) => { const p = cleanProduct(req.body); typeof p === 'string' ? bad(res, p) : res.json(products.insert(p)); });
 routes.put('/products/:id', (req, res) => { const p = cleanProduct(req.body); typeof p === 'string' ? bad(res, p) : res.json(products.update(req.params.id, p)); });
+routes.post('/products/delete-many', (req, res) => {
+  const ids = new Set<string>(Array.isArray(req.body?.ids) ? req.body.ids.map(String) : []);
+  const all = products.all();
+  const removed = all.map((p, at) => ({ at, row: p })).filter(x => ids.has(x.row.id));
+  products.replace(all.filter(p => !ids.has(p.id)));
+  res.json({ removed });
+});
+routes.post('/products/restore-many', (req, res) => {
+  const back: { at: number; row: { id: string } }[] = Array.isArray(req.body?.removed) ? req.body.removed : [];
+  const rows = products.all().filter(p => !back.some(b => b.row?.id === p.id));
+  for (const b of [...back].sort((x, y) => x.at - y.at)) if (b.row?.id) rows.splice(Math.min(b.at, rows.length), 0, b.row as never);
+  products.replace(rows);
+  res.json({ ok: true, count: back.length });
+});
 routes.delete('/products/:id', (req, res) => { products.remove(req.params.id); res.json({ ok: true }); });
 
 routes.put('/prices', (req, res) => {

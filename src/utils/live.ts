@@ -1,6 +1,6 @@
 // Live sync: the server pushes the name of every changed collection; this screen reloads what it needs.
 // Changes made on another phone or computer show here within ~0.2 s, no reload needed.
-import { getToken, refreshData } from './api';
+import { getToken, refreshData, refreshShop, refreshProfile } from './api';
 import { useStore } from './store';
 
 let es: EventSource | null = null;
@@ -13,7 +13,10 @@ function flush() {
   const changed = pending;
   pending = new Set();
   // Schemes, products, prices, shops, suppliers, settings, targets -> catalog + schemes (one request pair).
-  if ([...changed].some(c => c !== 'pos' && c !== 'seed_flags')) refreshData().catch(() => {});
+  const SHOP = ['moves', 'khata', 'claims', 'shop_info', 'profile'];
+  if (changed.has('profile') || changed.has('all')) refreshProfile().catch(() => {});
+  if ([...changed].some(c => c !== 'pos' && c !== 'seed_flags' && !SHOP.includes(c))) refreshData().catch(() => {});
+  if ([...changed].some(c => SHOP.includes(c) || c === 'pos' || c === 'all')) refreshShop().catch(() => {});
   if (changed.has('pos') || changed.has('target_counts')) useStore.getState().bumpPOSaved();
 }
 

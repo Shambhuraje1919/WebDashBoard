@@ -1,9 +1,7 @@
-import { inr } from '../domain/money';
 import { unitWord } from '../domain/engine';
 import type { PO, Product } from '../domain/types';
-
-// Built-in PDF fonts have no ₹ glyph, so money is written "Rs. 1,234".
-const rs = (p: number | null | undefined) => (p == null ? '-' : inr(p).replace('−₹', '-Rs. ').replace('₹', 'Rs. '));
+import { useStore } from './store';
+import { newDoc, letterhead, partyBox, tableTheme, afterTable, finish, inWords, rs, dmy, safeName, fmtPhone, M } from './pdfDoc';
 
 interface SnapLine {
   product?: Product;
@@ -25,27 +23,27 @@ export async function poPdfFile(po: PO, names: { shop: string; supplier: string 
 }
 
 async function buildPOPdf(po: PO, names: { shop: string; supplier: string }) {
-  const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const { doc, autoTable } = await newDoc();
   const snap = (po.snapshot?.lines ?? []) as SnapLine[];
   const W = doc.internal.pageSize.getWidth();
+  const cat = useStore.getState().catalog;
+  const sup = cat?.suppliers.find(x => x.id === po.supplier_id);
+  const shop = cat?.shops.find(x => x.id === po.shop_id);
 
-  doc.setFont('helvetica', 'bold').setFontSize(18).text('Purchase Order', 14, 18);
-  doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(100);
-  doc.text(po.no ? `PO ${po.no}` : `PO ${po.id.slice(0, 8).toUpperCase()}`, W - 14, 18, { align: 'right' });
-
-  doc.setTextColor(20).setFontSize(10);
-  const meta: [string, string][] = [['Date', po.po_date], ['Shop', names.shop], ['Supplier', names.supplier]];
-  meta.forEach(([k, v], i) => {
-    doc.setFont('helvetica', 'bold').text(k, 14, 30 + i * 6);
-    doc.setFont('helvetica', 'normal').text(v, 40, 30 + i * 6);
-  });
+  let y = letterhead(doc, 'Purchase Order', [['PO No.', po.no ? String(po.no) : po.id.slice(0, 8).toUpperCase()], ['Date', dmy(po.po_date)]]);
+  const top = y;
+  y = partyBox(doc, top, 'To (Supplier)', names.supplier, [sup?.phone ? `Ph: ${fmtPhone(sup.phone)}` : '']);
+  doc.setTextColor(120).setFont('helvetica', 'normal').setFontSize(8).text('DELIVER TO', W / 2 + 10, top);
+  doc.setTextColor(24, 32, 56).setFont('helvetica', 'bold').setFontSize(11).text(names.shop, W / 2 + 10, top + 5.5);
+  if (shop?.phone) doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(70).text(`Ph: ${fmtPhone(shop.phone)}`, W / 2 + 10, top + 10.5);
+  y = Math.max(y, top + 14) + 2;
+  doc.setFont('helvetica', 'normal').setFontSize(9.5).setTextColor(40).text('Please supply the following goods at the rates and scheme terms below:', M, y);
 
   let total = 0, saved = 0;
   const body = po.lines.map((l, i) => {
     const s = snap[i];
     const p = s?.product;
-    const qty = [l.cases && `${l.cases} case${l.cases === 1 ? '' : 's'} of ${l.case_size}`, l.loose && `${l.loose} ${unitWord(p, l.loose)}`].filter(Boolean).join(' + ');
+    const qty = [l.cases && `${l.cases} case${l.cases === 1 ? '' : 's'} x ${l.case_size}`, l.loose && `${l.loose} ${unitWord(p, l.loose)}`].filter(Boolean).join(' + ');
     const f = s?.chosen?.free;
     const free = f?.qty ? `${f.qty} ${f.unit === 'CASE' ? (f.qty === 1 ? 'case' : 'cases') : unitWord(p, f.qty)}` : '-';
     total += s?.cost_paise ?? 0;
@@ -55,21 +53,21 @@ async function buildPOPdf(po: PO, names: { shop: string; supplier: string }) {
   });
 
   autoTable(doc, {
-    startY: 50,
+    ...tableTheme,
+    startY: y + 4,
     head: [['#', 'Product', 'Qty (paid)', 'Rate', 'Free', 'Scheme', 'Benefit', 'Amount']],
     body,
-    styles: { fontSize: 9, cellPadding: 2 },
-    headStyles: { fillColor: [33, 37, 41] },
     columnStyles: { 0: { cellWidth: 8 }, 3: { halign: 'right' }, 6: { halign: 'right' }, 7: { halign: 'right' } },
     foot: [['', '', '', '', '', 'Total', rs(saved || null), rs(total)]],
-    footStyles: { fillColor: [241, 243, 245], textColor: 20, fontStyle: 'bold', halign: 'right' },
+    footStyles: { ...tableTheme.footStyles, halign: 'right' },
   });
 
-  const y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
-  doc.setFontSize(9).setTextColor(110);
-  if (saved) doc.text(`Scheme benefit on this order: ${rs(saved)}`, 14, y);
-  doc.text(`Prices and scheme terms as at ${new Date(String(po.snapshot?.at ?? po.created_at ?? Date.now())).toLocaleString('en-IN')}.`, 14, y + 6);
-
-  doc.setFontSize(8).setTextColor(150).text('Made with FreeDive AI', W - 14, doc.internal.pageSize.getHeight() - 8, { align: 'right' });
-  return { doc, filename: `PO-${po.no ?? ''}_${po.po_date}_${names.supplier.replace(/[^\w]+/g, '-')}.pdf` };
+  y = afterTable(doc) + 7;
+  doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(24, 32, 56).text(`Amount in words: ${inWords(total)}`, M, y, { maxWidth: W - 2 * M });
+  finish(doc, y + 9, [
+    saved ? `Scheme benefit on this order: ${rs(saved)} (to be passed on as per scheme terms).` : '',
+    `Prices and scheme terms as at ${new Date(String(po.snapshot?.at ?? po.created_at ?? Date.now())).toLocaleString('en-IN')}.`,
+    'Kindly confirm the order and deliver at the earliest. Bill to be raised as per the rates above.',
+  ].filter(Boolean));
+  return { doc, filename: `PO-${po.no ?? ''}_${po.po_date}_${safeName(names.supplier)}.pdf` };
 }

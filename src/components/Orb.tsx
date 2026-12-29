@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FreqRing } from './FreqRing';
 import { Hand, PhoneOff, Volume2, VolumeX } from 'lucide-react';
 import { rt } from '../utils/realtime';
@@ -18,6 +18,7 @@ export function Orb() {
   const voice = useStore(s => s.voice);
   const activity = useStore(s => s.activity);
   const [sound, setSound] = useState(sfxOn());
+  useEffect(() => { const f = () => setSound(sfxOn()); window.addEventListener('sfxchange', f); return () => window.removeEventListener('sfxchange', f); }, []);
 
   // Tap while she talks = stop her (call stays on). Otherwise tap starts / ends the call.
   const toggle = () => (voice === 'speaking' ? rt.interrupt() : rt.connected ? rt.stop() : rt.start());

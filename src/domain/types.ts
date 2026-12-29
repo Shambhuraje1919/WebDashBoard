@@ -33,6 +33,9 @@ export interface Shop { id: string; name: string; phone?: string }
 /** phone: WhatsApp number with country code (digits only), for sending POs. */
 export interface Supplier { id: string; name: string; phone?: string }
 
+/** A scheme letter: photo (cropped to the paper), PDF or other file, served at /api/docs/<path>. */
+export interface SchemeDoc { name: string; path: string; kind?: 'image' | 'pdf' | 'file'; cropped?: boolean }
+
 export type Unit = 'UNIT' | 'CASE';
 export type PriceKind = 'FIXED_PRICE' | 'PERCENT_OFF' | 'AMOUNT_OFF';
 
@@ -52,7 +55,7 @@ interface Base {
   combine: 'separate' | 'together' | null; // O5: several products add up?
   status: 'draft' | 'active';
   notes?: string;
-  documents?: { name: string; path: string }[];
+  documents?: SchemeDoc[];
   created_at?: string;
 }
 

@@ -13,7 +13,7 @@ export function FreqRing({ bars = 32, className = 'vd-ring' }: { bars?: number; 
     const g = cv.getContext('2d')!;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const N = bars, vals = new Array(N).fill(0);
-    let ripples: { r: number; a: number }[] = [], lastRipple = 0, raf = 0, lvlS = 0;
+    let ripples: { r: number; a: number }[] = [], lastRipple = 0, raf = 0, lvlS = 0, hov = 0;
     const draw = (t: number) => {
       const size = cv.clientWidth;
       if (!size || document.hidden) { raf = requestAnimationFrame(draw); return; }
@@ -23,8 +23,11 @@ export function FreqRing({ bars = 32, className = 'vd-ring' }: { bars?: number; 
       const s = useStore.getState(), v = s.voice;
       const live = v === 'listening' || v === 'speaking';
       const bands = live ? rt.bands(N) : null;
+      // Hover (mouse over the orb): bars rise as if it is ready to listen.
+      const hover = !live && !!cv.parentElement?.closest('.orb-btn:hover, .vd-orb:hover');
+      hov += ((hover ? 1 : 0) - hov) * 0.12;
       for (let i = 0; i < N; i++) {
-        const idle = v === 'thinking' || s.activity ? 0.18 + 0.16 * Math.sin(t / 140 + i * 0.9) : 0.07 + 0.05 * Math.sin(t / 600 + i * 0.7);
+        const idle = hov * (0.16 + 0.1 * Math.sin(t / 260 + i * 0.6)) + (v === 'thinking' || s.activity ? 0.18 + 0.16 * Math.sin(t / 140 + i * 0.9) : 0.07 + 0.05 * Math.sin(t / 600 + i * 0.7));
         const target = bands ? Math.max(idle * 0.6, bands[i] ** 1.4) : idle;
         vals[i] += (target - vals[i]) * (target > vals[i] ? 0.5 : 0.12);
       }

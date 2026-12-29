@@ -3,7 +3,11 @@ import { Trash2 } from 'lucide-react';
 import { Pager, usePage } from '../components/Pager';
 import { useStore } from '../utils/store';
 import { api, refreshData } from '../utils/api';
+import { pushUndo } from '../utils/voice/undo';
 import { CATEGORIES, type Product } from '../domain/types';
+
+/** Products in the order the sheet numbers them (search applied), for voice "serial 3 se 10". */
+export const shownProducts: { rows: Product[] | null } = { rows: null };
 
 // Catalog as a spreadsheet (DSA-Web "DSA codes" look): type in a cell, leave it, it saves.
 const TABS = ['Products', 'Prices', 'Shops', 'Suppliers'] as const;
@@ -42,7 +46,8 @@ function Pick({ value, options, onSave, r, c }: { value: string; options: string
 
 export function Catalog({ toast }: { toast: (m: string) => void }) {
   const catalog = useStore(s => s.catalog);
-  const [tab, setTab] = useState<Tab>('Products');
+  const tab = useStore(s => s.catalogTab);
+  const setTab = (t: Tab) => useStore.setState({ catalogTab: t });
   const [q, setQ] = useState('');
   const [supplier, setSupplier] = useState('central');
   const [busy, setBusy] = useState(0);
@@ -55,6 +60,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
     const top = fresh.current.map(id => list.find(p => p.id === id)).filter(Boolean) as Product[];
     return [...top, ...list.filter(p => !fresh.current.includes(p.id))];
   }, [catalog, q]);
+  shownProducts.rows = found;
   const priceRows = useMemo(() => found.flatMap(p => p.case_sizes.map(cs => ({ p, cs }))), [found]);
   const prodPage = usePage(found, ROWS);
   const pricePage = usePage(priceRows, ROWS);
@@ -138,7 +144,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                       <td><Pick r={r} c="pack" value={p.packing} options={['Bottle', 'Can']} onSave={v => saveProduct(p, { packing: v as Product['packing'] })} /></td>
                       <td><Cell r={r} c="cases" value={p.case_sizes.join(', ')} onSave={v => cases(v).length ? saveProduct(p, { case_sizes: cases(v) }) : toast('Case size like 12 or 6, 12')} /></td>
                       <td><Cell r={r} c="co" value={p.company} onSave={v => saveProduct(p, { company: v })} /></td>
-                      <td className="act"><button className="icon-btn" aria-label={`Delete ${p.name}`} onClick={() => confirm(`Delete ${p.name}?`) && run(api.removeProduct(p.id))}><Trash2 size={15} /></button></td>
+                      <td className="act"><button className="icon-btn" aria-label={`Delete ${p.name}`} onClick={() => confirm(`Delete ${p.name}?`) && run(api.removeProducts([p.id]).then(({ removed }) => pushUndo(`${p.name} delete`, () => api.restoreProducts(removed))))}><Trash2 size={15} /></button></td>
                     </tr>
                   );
                 })}
@@ -186,7 +192,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                     <td className="sr">{i + 1}</td>
                     <td className="ro">{x.name}</td>
                     {kind === 'suppliers' && <td><Cell r={i} c="phone" value={(x as { phone?: string }).phone ?? ''} placeholder="98xxxxxxxx" onSave={v => run(api.patchNamed(kind, x.id, { phone: v }))} /></td>}
-                    <td className="act"><button className="icon-btn" aria-label={`Remove ${x.name}`} onClick={() => confirm(`Remove ${x.name}?`) && run(api.removeNamed(kind, x.id))}><Trash2 size={15} /></button></td>
+                    <td className="act"><button className="icon-btn" aria-label={`Remove ${x.name}`} onClick={() => confirm(`Remove ${x.name}?`) && run(api.removeNamed(kind, x.id).then(() => pushUndo(`${x.name} hata diya`, () => api.restore(kind, x))))}><Trash2 size={15} /></button></td>
                   </tr>
                 ))}
                 {Array.from({ length: NEW_ROWS }, (_, k) => {

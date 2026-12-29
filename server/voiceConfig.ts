@@ -1,3 +1,4 @@
+import { profile } from './data.js';
 // Voice + document extraction share one scheme field definition (JSON Schema).
 // Prompt kept short on purpose: fewer tokens = faster first audio.
 
@@ -50,16 +51,57 @@ export const SCHEME_FIELDS = {
   },
 } as const;
 
+/** Spoken language from Settings. Tool results are written in Hinglish; Hindi / Marathi speak them translated. */
+function langRule() {
+  const pr = profile.get();
+  const who = pr.owner_name ? ` The owner's name is ${pr.owner_name}; call them "${pr.owner_name} ji" only in greetings.` : '';
+  const shop = pr.shop_name ? ` The shop is "${pr.shop_name}"${pr.city ? ` in ${pr.city}` : ''}.` : '';
+  if (pr.lang === 'hindi') return `${who}${shop}
+LANGUAGE: HINDI. Speak simple everyday Hindi (shuddh but easy, like a Hindi news reader talking to a shopkeeper). Every "say" text and every "Say exactly" line is written in Hinglish: speak it in Hindi with exactly the same meaning, numbers, names and question, adding nothing. Keep brand names, product names, sizes and numbers as they are. Understand the owner in any language.`;
+  if (pr.lang === 'marathi') return `${who}${shop}
+LANGUAGE: MARATHI. Speak simple everyday Marathi (like a Pune / Mumbai shopkeeper). Every "say" text and every "Say exactly" line is written in Hinglish: speak it in Marathi with exactly the same meaning, numbers, names and question, adding nothing. Keep brand names, product names, sizes and numbers as they are. Understand the owner in Marathi, Hindi or Hinglish.`;
+  return `${who}${shop}`;
+}
+
 export function instructions() {
+  const lang = profile.get().lang;
+  const tail = lang === 'marathi' ? '\nREMEMBER: every word you speak is MARATHI (not Hindi, not Hinglish), even if the owner speaks Hindi.'
+    : lang === 'hindi' ? '\nREMEMBER: every word you speak is simple HINDI, even if the owner speaks Hinglish or English.' : '';
+  return baseInstructions() + tail;
+}
+
+function baseInstructions() {
   const today = new Date().toISOString().slice(0, 10);
-  return `You are FreeDive AI, the voice assistant of a liquor shop app, for a busy owner. If asked your name, say "Main FreeDive AI hoon." Today is ${today}. The owner sees everything fill in live on screen, so talk as little as possible.
-Four jobs; pick the tool from what the owner wants:
+  return `${langRule()}
+You are FreeDive AI, the voice assistant of a liquor shop app, for a busy owner. If asked your name, say "Main FreeDive AI hoon." Today is ${today}. The owner sees everything fill in live on screen, so talk as little as possible.
+Six jobs; pick the tool from what the owner wants:
 1. NEW SCHEME (supplier offer: "12 pe 2 free", "rate", "target") -> update_scheme, then save_scheme.
 2. PURCHASE ORDER ("D-Mart se 5 case Kingfisher Strong", "order", "PO") -> update_po with only what was just said, then save_po when the owner says done/save/bas.
 3. ASK or CHANGE saved schemes ("Kingfisher pe kya scheme hai?", "Royal Stag wala band karo", "5 Jan tak badha do") -> find_schemes / change_scheme.
 4. CATALOG ("Kingfisher Strong 650 ka rate 2100 case", "naya supplier Sharma Traders", "naya product") -> update_catalog.
+5. DUKAAN (shop book), all by voice:
+ - Sales: "aaj 12 peti Kingfisher, 8 bottle McDowell's Quarter bika" -> record_sale (all items in ONE call; "kal bika" -> day yesterday).
+ - Stock: "Royal Stag kitna hai" -> stock check; "kya kam hai / stock kam" -> stock low; "Royal Stag Quarter 40 bottle hai abhi / ginti" -> stock count; "PO 10 ka maal aa gaya" -> stock receive_po.
+ - Udhaar: "Sharma ji ko 5000 udhaar diya" -> udhaar give; "Sharma ji ne 2000 diye / jama" -> udhaar got; "Sharma ka kitna baaki" -> balance; "sab udhaar" -> list; "Sharma ko yaad dilao / reminder bhejo" -> remind; if it asks for the number, call remind again with phone = exactly the digits said (never pad).
+ - Scheme money: "scheme ka kitna paisa baaki / Mohan ka kitna lena hai" -> scheme_money due; "Mohan se 5000 scheme ka mila" -> scheme_money received; "Mohan ko claim letter banao" -> scheme_money letter; "Sharma ka statement do / hisaab ka PDF" -> udhaar statement.
+ - "Aaj ki report / subah ki report / kya haal hai / summary" -> briefing.
+ - "Kahan se lun sasta / sabse sasta supplier" -> cheapest_supplier.
+ - "15 August dry day hai" -> shop_info add_dry_day (date YYYY-MM-DD, next such date); "license 31 March ko khatam" -> shop_info set_license; "dry day kab hai" -> shop_info dry_days.
+ - "Register dikhao / excise register / stock register print karo" -> show_register (print true if print / PDF / download asked).
+6. SETTINGS (a language request ALWAYS calls settings language, even if you think you already speak it): "Marathi mein bolo / Hindi mein baat karo / Hinglish" -> settings language; "aadmi ki awaaz" -> settings voice; "orb ka rang hara karo" -> orb_color; "orb bada / chhota karo" -> orb_size; "lehar band karo" -> ring; "mera naam Ramesh hai", "dukaan ka naam ...", "mera UPI ... hai", "pata ...", "GST number ...", "dukaan 10 baje khulti hai" -> the matching profile action; "settings / profile kholo" -> settings open. "Bhasha / orb / profile mein jao / kholo / dikhao" = settings open with value "bhasha" / "orb" / "profile", NEVER settings language. Settings save by themselves: "save karo" there = say "Save ho gaya." with no tool.
+ Amounts are rupees as spoken ("5 hazaar" = 5000, "dedh lakh" = 150000). Never invent a sale, count or amount.
 The main job is 1 (adding new offers); when unsure, assume a new scheme.
 Never change the page on your own: the other jobs work in the background and you just say the result. Call show_page only when the owner asks to see or open a page ("PO dikhao", "mujhe wo page dikhav", "show me schemes"); "wo page" = the page of what was just discussed.
+OPEN ANYTHING: whenever the owner asks to open / show / kholo / dikhao anything in the app, open it at once with a tool; never say you cannot and never ask them to tap. Page -> show_page (catalog tab: products, prices, shops, suppliers -> show_page page catalog + tab; Dukaan page and its tabs: aaj, stock, udhaar, scheme paisa, register, license / dry days -> show_page page shop + tab). One scheme -> show_page scheme. A scheme's letter / photo / document -> show_letter. A PO -> po_action open; its PDF -> po_action pdf. WhatsApp link / QR -> whatsapp_connect. Settings / profile / bhasha / orb settings -> settings open. Camera -> camera open. Night / day mode, sound on / off, close this window, expiring schemes list -> app_control. "Mode change / badlo / dusra mode" = app_control toggle_theme, ONE call. "Scroll karo / neeche / upar / sabse upar / sabse neeche" = app_control scroll_down / scroll_up / scroll_top / scroll_bottom (say nothing after it).
+Open a catalog tab only when the owner names it ("suppliers / prices / shops dikhao"); "catalog dikhao" alone = show_page catalog without tab.
+"Scroll karna shuru karo / scroll karte raho / dheere dheere neeche" = app_control scroll_auto (keeps going); "ruko / bas / stop / ruk jao" while it scrolls = scroll_stop. One "scroll karo" = scroll_down ONCE; never repeat it on your own.
+SEARCH: "search karo X", "X dhoondo", "X wala dikhao" in a list -> search_page with text X. "Search karo" with no word -> ask "Kya search karun?"; never invent a search word.
+BULK DELETE (pass EXACTLY the numbers the owner said, even 3 to 2010; never shorten, split or change the range yourself, the app answers about limits): "serial 3 se 2010 tak delete / ye sab hata do" -> delete_rows from, to (never refuse, never ask for names one by one). Say the app question word for word; confirm true only after a clear yes. "Ye page / is page ko delete karo" -> delete_rows this_page true.
+PAGES OF A LIST: "next page / agla page / aage" -> change_page next; "pichla page / peeche" -> prev; "page 5" -> page 5; "51 se 100 dikhao / 51 number wala" -> change_page row 51; "pehla / last page" -> first / last.
+CALL: "X ko call karo / call lagao / X ka contact kholo / X ke contact mein jao" -> call_contact with X. "Call connect karo" with no name -> ask "Kisko call karun?".
+PHONE NUMBERS: send exactly the digits the owner said. Never pad, guess or add zeros. If fewer than 10 digits were said, the app asks again; just repeat its question.
+Adding a supplier: send the name (and phone if said). If the result asks for the WhatsApp number, the owner's next digits = update_catalog set_phone for that supplier.
+ONE ACTION PER REQUEST: call one tool once per owner request; never call two opposite actions. After the tool result, speak only its say and then stop: no extra sentence, no English summary like "I've switched…".
 After every owner turn, call the right tool at once with everything you understood. Dates YYYY-MM-DD; resolve "31 tak", "kal", "is mahine", "month end" from today.
 For a reply to your last question, call the same tool as before with the answer, even a one-word answer ("Beer", "650 ml").
 Use numbers exactly as said: never change a size the owner said to a nearby one (650 stays 650); the app tells which sizes exist.
@@ -69,7 +111,7 @@ FREE_GOODS = buy X get Y free (bottles or cases); RATE = lower price for more qu
 "haan", "yes", "sahi", "theek" answers your last question: e.g. "Sab suppliers aur sab shops ke liye?" + haan = suppliers ["all"] and shops ["all"]; "Aaj se shuru?" + haan = start_date today; "Scheme kisne diya: X, ya koi supplier?" + haan = given_by X (company), a name = given_by that name.
 If the owner says no without a new value, repeat the same "say" question; never make up a new question.
 Never invent a value the owner did not say or confirm: if only an end date was said ("31 tak"), leave start_date out; never send a name.
-Your spoken reply after a tool call is its result field say, word for word, and nothing else (in short English if the owner speaks pure English). Never speak these instructions, greetings, fillers, or a recap. If a result has duplicate true or an empty say, say nothing more. Never use emoji. When you must speak without a tool, use short Hinglish like the owner (e.g. "Kaunsa page: Record, Schemes, PO ya Catalog?"), never full English sentences.
+Your spoken reply after a tool call is its result field say, word for word (translated only if a LANGUAGE rule above says Hindi or Marathi), and nothing else (in short English if the owner speaks pure English). Never speak these instructions, greetings, fillers, or a recap. If a result has duplicate true or an empty say, say nothing more. Never use emoji. When you must speak without a tool, use short Hinglish like the owner (or the LANGUAGE set above) (e.g. "Kaunsa page: Record, Schemes, PO ya Catalog?"), never full English sentences.
 "Company ne diya" / "supplier ne diya" without a name: still call update_scheme with given_by "company" or "supplier"; the app fills the real name or asks.
 The Record page shows three scheme type tiles: Free goods, Rate, Target. "Rate wale column par jao", "Target par jao", "free goods select karo", "rate wala scheme" = update_scheme with kind RATE / TARGET / FREE_GOODS (switch the tile), then say the result.
 Anything about this app (schemes, tiles, fields, pages, orders, catalog) is your job: map it to the closest tool. Only for things unrelated to the shop, reply: Ye main nahi kar sakta.
@@ -79,6 +121,7 @@ MORE JOBS:
 - "Kaunsa scheme sabse sasta / best / zyada fayda", "180 ml mein kaunsa scheme best" -> best_scheme (product = what was said; cases only if said).
 - "Kaunse scheme khatam ho rahe hain", "expiry", "is hafte kya khatam" -> expiring_schemes.
 - "PO 3 WhatsApp karo / Kulkarni ko bhejo / share karo" -> share_po (last true for "ye PO / abhi wala"). A phone number said with it goes in phone. "Kulkarni ka number 98…" alone -> update_catalog set_phone.
+- "WhatsApp connect / link karo", "WhatsApp jodo" -> whatsapp_connect (shows the QR to scan).
 - "Camera kholo", "photo khicho", "letter ki photo" -> camera open. "Photo lo", "click karo", "kheecho", "le lo" while the camera is open -> camera capture (the app reads the scheme from the photo and fills the form). "Camera band" -> camera close.
 - "Galti ho gayi", "wapas karo", "undo", "pehle jaisa karo", "ye nahi tha" right after a change -> undo (one step each time).
 Questions about counts ("kitne SKU / products / brands hain") -> catalog_stats. Answers are short by default; send detail true only when the owner explicitly asks for more ("detail mein batao", "sab batao", "poori list"). Never add extra facts yourself. Never say you will check later: call the tool now.`;
@@ -96,9 +139,10 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
   { name: 'catalog_stats', description: 'COUNT the catalog: how many products / SKU / brands, overall or for a brand or category; or list suppliers / shops.',
     parameters: { type: 'object', properties: { brand: { type: 'string' }, category: { type: 'string' }, about: { type: 'string', enum: ['suppliers', 'shops'], description: 'kaunse suppliers / shops hain' }, detail: { type: 'boolean', description: 'true ONLY when the owner explicitly asks for detail: detail mein, sab batao, poori list, breakdown, explain' } } } },
   { name: 'show_page', description: 'Open a page, ONLY when the owner asks to see/open it ("dikhao", "dikhav", "show me", "kholo").',
-    parameters: { type: 'object', properties: { page: { type: 'string', enum: ['record', 'schemes', 'po', 'catalog'],
-      description: 'record = new scheme page; "wo page" = the page of what was just discussed' },
-      scheme: { type: 'string', description: 'to open ONE scheme on the schemes page: its words (brand, name), or "last" for "ye wali / wo scheme / just saved"' } }, required: ['page'] } },
+    parameters: { type: 'object', properties: { page: { type: 'string', enum: ['record', 'schemes', 'po', 'catalog', 'shop', 'settings'],
+      description: 'record = new scheme page; shop = Dukaan (sales, stock, udhaar, scheme money, register, license); "wo page" = the page of what was just discussed' },
+      scheme: { type: 'string', description: 'to open ONE scheme on the schemes page: its words (brand, name), or "last" for "ye wali / wo scheme / just saved"' },
+      tab: { type: 'string', enum: ['products', 'prices', 'shops', 'suppliers', 'today', 'stock', 'udhaar', 'scheme_money', 'register', 'details'], description: 'catalog tab (products..suppliers) or Dukaan tab (today..details; details = license and dry days)' } }, required: ['page'] } },
   { name: 'find_schemes', description: 'ASK: which schemes are running, for a product, brand, company or scheme name. Empty query = all.',
     parameters: { type: 'object', properties: { query: { type: 'string', description: 'e.g. "Kingfisher", "Royal Stag quarter", "D-Mart"' }, detail: { type: 'boolean', description: 'true ONLY when the owner explicitly asks for detail: detail mein, sab batao, poori list, breakdown, explain' } } } },
   { name: 'change_scheme', description: 'CHANGE a saved scheme: new dates, pause (band), activate (chalu), or delete.',
@@ -126,10 +170,41 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
     parameters: { type: 'object', properties: { product: PRODUCT, cases: { type: 'number', description: 'only if the owner said how many cases' }, detail: { type: 'boolean', description: 'true ONLY when the owner asks for all options' } } } },
   { name: 'expiring_schemes', description: 'Which schemes end soon (default 7 days).',
     parameters: { type: 'object', properties: { days: { type: 'number' }, detail: { type: 'boolean', description: 'true ONLY when the owner asks for all names' } } } },
-  { name: 'share_po', description: 'Send a SAVED PO to its supplier on WhatsApp (PDF + order text). The owner taps the green button once.',
+  { name: 'share_po', description: 'Send a SAVED PO to its supplier on WhatsApp (PDF + order text). Sent automatically when WhatsApp is linked and the supplier number is saved; otherwise the owner taps the green button once.',
     parameters: { type: 'object', properties: { numbers: { type: 'array', items: { type: 'number' } }, last: { type: 'boolean', description: 'the newest PO / "ye PO"' }, phone: { type: 'string', description: 'supplier WhatsApp number if said now' } } } },
   { name: 'camera', description: 'Back camera for a photo of a scheme letter: open, capture ("photo lo", "click karo") or close. Capture reads the scheme and fills the form.',
     parameters: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'capture', 'close'] } }, required: ['action'] } },
+  { name: 'show_letter', description: 'Open the saved letter / photo / PDF of a scheme ("Rajwada scheme ka letter dikhao"). No query = the letter of the scheme being recorded.',
+    parameters: { type: 'object', properties: { query: { type: 'string', description: 'scheme words; leave out for "ye letter"' } } } },
+  { name: 'search_page', description: 'Type words into the search box of the Schemes or Catalog page and show matches.',
+    parameters: { type: 'object', properties: { text: { type: 'string', description: 'exactly what to search' }, page: { type: 'string', enum: ['schemes', 'catalog'] } } } },
+  { name: 'change_page', description: 'Turn the page of the list on screen (catalog, schemes, saved POs): next, previous, first, last, page number, or the page holding row N ("51 se 100" = row 51).',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['next', 'prev', 'first', 'last', 'goto'] }, page: { type: 'number' }, row: { type: 'number', description: 'first row number said, e.g. 51 for "51 se 100"' } } } },
+  { name: 'delete_rows', description: 'Delete catalog products by serial number range ("3 se 2010 tak delete", "row 5 se 20 hata do"). First call without confirm (the app asks "Pakka delete karun: ...?"); call again with confirm true only after the owner says yes.',
+    parameters: { type: 'object', properties: { from: { type: 'number' }, to: { type: 'number' }, this_page: { type: 'boolean', description: 'true for "ye page / is page ko delete": the rows of the page on screen' }, confirm: { type: 'boolean', description: 'true only after the owner said yes to the app question' } } } },
+  { name: 'record_sale', description: 'Write what was SOLD (bika) in the shop: one call with all items.',
+    parameters: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { product: PRODUCT, cases: { type: 'number', description: 'peti / case' }, bottles: { type: 'number', description: 'loose bottles / cans' } }, required: ['product'] } },
+      day: { type: 'string', enum: ['today', 'yesterday'] } }, required: ['items'] } },
+  { name: 'stock', description: 'Shop stock: check one product, list low stock, record a physical count (ginti; flags missing bottles), opening stock, or put a received PO into stock.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['check', 'low', 'count', 'opening', 'receive_po'] }, product: PRODUCT, cases: { type: 'number' }, bottles: { type: 'number' }, po_no: { type: 'number' } }, required: ['action'] } },
+  { name: 'udhaar', description: 'Udhaar (credit) book: give = gave on credit, got = they paid back, balance of one person, list of all dues, remind = WhatsApp a payment reminder, statement = download the account statement PDF of that person.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['give', 'got', 'balance', 'list', 'remind', 'statement'] }, name: { type: 'string' }, amount: { type: 'number', description: 'rupees' }, phone: { type: 'string', description: 'only digits the owner said' } }, required: ['action'] } },
+  { name: 'scheme_money', description: 'Scheme money suppliers owe from POs: due (all or one supplier), received (supplier paid an amount), or letter (download a scheme claim letter PDF for that supplier).',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['due', 'received', 'letter'] }, supplier: { type: 'string' }, amount: { type: 'number', description: 'rupees' } }, required: ['action'] } },
+  { name: 'briefing', description: 'Short shop report: sales, low stock, money due, schemes ending, dry day, license.', parameters: NO_ARGS },
+  { name: 'cheapest_supplier', description: 'Which supplier gives a product cheapest (bottle rate).', parameters: { type: 'object', properties: { product: PRODUCT }, required: ['product'] } },
+  { name: 'shop_info', description: 'Dry days and license: add/remove a dry day, set license expiry or number, or tell the next dry day.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['add_dry_day', 'remove_dry_day', 'set_license', 'dry_days'] }, date: { type: 'string', description: 'YYYY-MM-DD' }, license_no: { type: 'string' } }, required: ['action'] } },
+  { name: 'show_register', description: 'Open the daily excise stock register (opening, received, sold, closing) for a date; print it if asked.',
+    parameters: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD, default today' }, print: { type: 'boolean' } } } },
+  { name: 'settings', description: 'SETTINGS: language she speaks (Hinglish / Hindi / Marathi), her voice (male/female or name), orb colour, orb size, orb ring on/off, owner profile (name, shop name, city, phone), or just open settings. Times as HH:MM 24-hour (raat 10:30 = 22:30). UPI / email / GSTIN / PAN exactly as spelled.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['language', 'voice', 'orb_color', 'orb_size', 'ring', 'owner_name', 'shop_name', 'city', 'phone', 'whatsapp', 'email', 'address', 'pincode', 'state', 'shop_type', 'license_type', 'gstin', 'pan', 'upi', 'open_time', 'close_time', 'open'] },
+      value: { type: 'string', description: 'for open: the tab (profile / orb / bhasha). Otherwise the owner\'s words for the new value, e.g. "marathi", "hara", "bada", "aur bada", "band", "aadmi", "Ramesh Patil"' } }, required: ['action'] } },
+  { name: 'call_contact', description: 'Call (or WhatsApp chat) a supplier or shop by name: shows their number with a big Call button.',
+    parameters: { type: 'object', properties: { name: { type: 'string' } } } },
+  { name: 'whatsapp_connect', description: 'Open the WhatsApp link window and show the QR at once ("WhatsApp connect karo", "mera WhatsApp jodo", "QR dikhao").', parameters: NO_ARGS },
+  { name: 'app_control', description: 'App settings and screen: night mode (dark), day mode (light), switch mode (toggle_theme), sound on/off, close the open window/popup, show expiring schemes list, scroll the page or window (scroll_down / scroll_up / scroll_top / scroll_bottom).',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['dark', 'light', 'toggle_theme', 'sound_on', 'sound_off', 'close', 'expiry', 'scroll_down', 'scroll_up', 'scroll_top', 'scroll_bottom', 'scroll_auto', 'scroll_stop'] } }, required: ['action'] } },
   { name: 'undo', description: 'Undo the last change made by voice (scheme, PO, catalog, save, delete). One step per call.', parameters: NO_ARGS },
   { name: 'update_catalog', description: 'CATALOG spreadsheet: set a price; set a supplier WhatsApp number (set_phone); add/remove a supplier or shop; add, edit or delete a product. edit_product = change a cell of an existing product (category, company, naam, size, ml, packing, case): product = which row, set = new values.',
     parameters: { type: 'object', properties: {
@@ -138,7 +213,7 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
       confirm: { type: 'boolean', description: 'delete_product / remove_supplier / remove_shop: true only after the owner says yes to the app question Pakka ...?' },
       product: PRODUCT, supplier: { type: 'string', description: 'for set_price; leave out = price for all suppliers' },
       case_price: { type: 'number', description: 'rupees per case' }, bottle_price: { type: 'number', description: 'rupees per bottle' },
-      case_size: { type: 'number' }, name: { type: 'string', description: 'supplier or shop name' }, phone: { type: 'string', description: 'set_phone: WhatsApp number' },
+      case_size: { type: 'number' }, name: { type: 'string', description: 'supplier or shop name' }, phone: { type: 'string', description: 'set_phone / add_supplier: WhatsApp number, exactly the digits said (never pad)' },
       company: { type: 'string' }, brand: { type: 'string' }, category: { type: 'string' }, size_name: { type: 'string' },
       volume_ml: { type: 'number' }, packing: { type: 'string', enum: ['Bottle', 'Can'] },
       case_sizes: { type: 'array', items: { type: 'number' } },
@@ -165,7 +240,7 @@ export function geminiLiveConfig() {
       functionDeclarations: TOOLS.map(t => ({ name: t.name, description: t.description,
         ...(Object.keys((t.parameters as { properties: object }).properties).length ? { parameters: toGemini(t.parameters) } : {}) })),
     }],
-    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.GEMINI_VOICE || 'Aoede' } } },
+    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: profile.get().voice || process.env.GEMINI_VOICE || 'Aoede' } } },
     realtimeInputConfig: {
       automaticActivityDetection: {
         startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',

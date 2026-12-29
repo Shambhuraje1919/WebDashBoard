@@ -8,7 +8,14 @@ import { snapshot, animate } from './typeFx';
 import { sfx } from './sfx';
 import { downloadPOPdf } from '../poPdf';
 import { pushUndo } from './undo';
+import { pointAt, find } from './pointer';
+/** The Open / PDF / WhatsApp button on a saved PO row, when that row is on screen. */
+const poRowBtn = (no: number | undefined, label: string) => {
+  const row = [...document.querySelectorAll('tr')].find(r => r.querySelector('td')?.textContent?.trim() === `PO ${no}`);
+  return (row?.querySelector(`button[aria-label="${label}"]`) as HTMLElement) ?? null;
+};
 import { extraTool, EXTRA_ACTIVITY } from './extraTools';
+import { shopTool, SHOP_ACTIVITY, openShop } from './shopTools';
 import { CATEGORIES, type Product, type Scheme, type Packing } from '../../domain/types';
 
 // Every tool answers with `say`: the exact short line the model speaks. Keeps talk minimal and fast.
@@ -258,11 +265,12 @@ async function poAction(a: { numbers?: number[]; last?: boolean; action?: 'open'
   const which = list.map(p => `PO ${p.no}`).join(' aur ');
   const miss = missing.length ? ` PO ${missing.join(', ')} nahi mila.` : '';
   if (a.action === 'pdf') {
-    for (const p of list) { await downloadPOPdf(p, names(p)); await new Promise(r => setTimeout(r, 400)); }
+    for (const p of list) { await pointAt(poRowBtn(p.no, 'Download PDF')); await downloadPOPdf(p, names(p)); await new Promise(r => setTimeout(r, 400)); }
     return { ok: true, say: `${which} ki PDF download ho gayi.${miss}` };
   }
   // open: load into the PO form for viewing / editing (one at a time)
   const p = list[0];
+  await pointAt(poRowBtn(p.no, 'Open'));
   const ls = p.lines.map(l => ({ ...l, key: newLine().key }));
   useStore.getState().setPO({ editing: p.id, shop: p.shop_id, supplier: p.supplier_id, date: p.po_date, lines: ls,
     texts: Object.fromEntries(ls.map(l => [l.key, c.products.find(x => x.id === l.product_id)?.name ?? ''])) });
@@ -329,6 +337,15 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       const made = await api.addNamed(kind, a.name.trim());
       pushUndo(`${a.name} add`, () => api.removeNamed(kind, made.id));
       await refreshData();
+      // New supplier: get the WhatsApp number in the same flow (POs are sent there).
+      if (kind === 'suppliers') {
+        const d = String(a.phone ?? '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+        if (d.length === 10 && /^[6-9]/.test(d) && !/(\d)\1{4,}$/.test(d)) {
+          await api.patchNamed('suppliers', made.id, { phone: d }); await refreshData();
+          return { ok: true, say: `${a.name} add ho gaya, number ${d.replace(/(\d{5})(\d{5})/, '$1 $2')}.` };
+        }
+        return { ok: true, say: `${a.name} add ho gaya. Unka WhatsApp number boliye?` };
+      }
       return { ok: true, say: `${a.name} add ho gaya.` };
     }
     if (a.action === 'set_phone') {
@@ -337,8 +354,10 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       const kind = isShop ? 'shops' : 'suppliers';
       const m = pickNamed(c[kind], a.name ?? '');
       if (m.length !== 1) return { ok: false, say: choose(m.length ? 'Kiska number' : 'Kis supplier ka number', m.length ? m : c.suppliers) };
-      const digits = String(a.phone ?? '').replace(/\D/g, '');
-      if (digits.length < 10) return { ok: false, say: `${m[0].name} ka poora 10 digit number boliye?` };
+      const digits = String(a.phone ?? '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (digits.length !== 10) return { ok: false, say: `${m[0].name} ka poora 10 digit number boliye?` };
+      // A run of the same digit at the end means the number was filled in, not spoken: ask again.
+      if (/(\d)\1{4,}$/.test(digits) || !/^[6-9]/.test(digits)) return { ok: false, say: `Ye number sahi nahi lag raha. ${m[0].name} ka poora number ek baar mein boliye?` };
       const before = m[0];
       await api.patchNamed(kind, before.id, { phone: digits });
       pushUndo(`${before.name} ka number`, () => api.patchNamed(kind, before.id, { phone: (before as { phone?: string }).phone ?? '' }));
@@ -391,8 +410,8 @@ async function updateCatalog(a: CatalogIn): Promise<Result> {
       if (used.length) return { ok: false, say: `${short(p)} scheme mein hai: ${used[0].name}. Pehle wo scheme hatao.` };
       if (!a.confirm || pendingProductDelete !== p.id) { pendingProductDelete = p.id; return { ok: false, say: `Pakka delete karun: ${p.name}?` }; }
       pendingProductDelete = null;
-      await api.removeProduct(p.id);
-      pushUndo(`${p.name} delete`, () => api.restore('products', p));
+      const { removed } = await api.removeProducts([p.id]);
+      pushUndo(`${p.name} delete`, () => api.restoreProducts(removed));
       await refreshData();
       return { ok: true, say: `${p.name} catalog se hata diya.` };
     }
@@ -492,12 +511,18 @@ function catalogStats(a: { brand?: string; category?: string; about?: 'suppliers
   return { ok: true, say: `Catalog mein ${n(list.length)} products, ${n(brands)} brands. ${top}. ${n(p)} ka rate hai. ${c.suppliers.length} suppliers, ${c.shops.length} shops.` };
 }
 
+// These shift whole rows; the typing effect would chase every moved cell and scroll the sheet away.
+const MOVES_ROWS = new Set(['delete_rows', 'undo', 'change_page', 'search_page', 'change_scheme']);
+
 /** Shared tool handler for both providers. Returns the JSON result sent back to the model. */
 export async function runTool(name: string, args: any, onSave: (() => Promise<string>) | null): Promise<Result> {
   // Show what the voice filled in: a cursor types each changed field (visual only, not awaited).
   // The model sometimes sends the same call twice in a row: run it once, keep the second one silent.
   const sig = name + stable(args ?? {}); // same content in any key order counts as the same call
-  if (sig === lastCall.sig && Date.now() - lastCall.at < 2500) return { ok: true, duplicate: true, say: '' };
+  if (sig === lastCall.sig && Date.now() - lastCall.at < 4000) {
+    lastCall.at = Date.now(); // repeats keep the window open, so a burst of retries never runs twice
+    return { ok: true, duplicate: true, say: '', note: 'Already done. Do not call this again. Say nothing.' };
+  }
   lastCall = { sig, at: Date.now() };
   const before = snapshot(useStore.getState().screen);
   const act = ACTIVITY[name === 'update_catalog' && args?.action === 'set_price' ? 'set_price' : name];
@@ -506,7 +531,7 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
   if (r.ok) sfx.done();
   if (typeof requestAnimationFrame !== 'undefined')
     requestAnimationFrame(() => requestAnimationFrame(async () => {
-      await animate(before, useStore.getState().screen);
+      if (!MOVES_ROWS.has(name) && !/^(delete_product|remove_)/.test(args?.action ?? '')) await animate(before, useStore.getState().screen);
       setTimeout(() => { if (useStore.getState().activity === act) useStore.setState({ activity: null }); }, 600);
     }));
   return r;
@@ -522,7 +547,7 @@ const ACTIVITY: Record<string, string> = {
   update_scheme: 'Scheme bhar raha hai…', save_scheme: 'Save kar raha hai…', discard_scheme: 'Hata raha hai…',
   update_po: 'PO bana raha hai…', save_po: 'PO save kar raha hai…', po_action: 'PO nikal raha hai…', update_catalog: 'Catalog badal raha hai…',
   set_price: 'Rate likh raha hai…', find_schemes: 'Schemes dhoondh raha hai…', change_scheme: 'Scheme badal raha hai…',
-  catalog_stats: 'Gin raha hai…', show_page: 'Page khol raha hai…', ...EXTRA_ACTIVITY,
+  catalog_stats: 'Gin raha hai…', show_page: 'Page khol raha hai…', show_letter: 'Letter khol raha hai…', ...EXTRA_ACTIVITY, ...SHOP_ACTIVITY,
 };
 
 async function runToolInner(name: string, args: any, onSave: (() => Promise<string>) | null): Promise<Result> {
@@ -581,22 +606,48 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
       case 'catalog_stats': return catalogStats(args ?? {});
       case 'show_page': {
         // Pages change only when the owner asks to see one ("dikhao", "show me").
-        const PAGES = { record: 'create', schemes: 'schemes', po: 'po', catalog: 'catalog' } as const;
-        const NAMES = { record: 'Record', schemes: 'Schemes', po: 'PO', catalog: 'Catalog' } as const;
+        const PAGES = { record: 'create', schemes: 'schemes', po: 'po', catalog: 'catalog', shop: 'shop', settings: 'settings' } as const;
+        const NAMES = { record: 'Record', schemes: 'Schemes', po: 'PO', catalog: 'Catalog', shop: 'Dukaan', settings: 'Settings' } as const;
         const p = args?.page as keyof typeof PAGES;
-        if (!PAGES[p]) return { ok: false, say: 'Kaunsa page: Record, Schemes, PO ya Catalog?' };
+        if (!PAGES[p]) return { ok: false, say: 'Kaunsa page: Record, Schemes, PO, Catalog ya Dukaan?' };
+        // Dukaan tabs: aaj, stock, udhaar, scheme paisa, register, dukaan (license, dry days).
+        const SHOP_TABS = { today: 'Aaj', stock: 'Stock', udhaar: 'Udhaar', schememoney: 'Scheme paisa', register: 'Register', details: 'Dukaan' } as const;
+        const stab = SHOP_TABS[norm(args?.tab) as keyof typeof SHOP_TABS];
+        if (p === 'shop' || stab) { await openShop(stab ?? useStore.getState().shopTab); return { ok: true, say: `Dukaan mein ${stab ?? useStore.getState().shopTab} khul gaya.` }; }
         if (args?.scheme) {
           // One scheme: "last" = the one just saved, else match by its words.
           const sc = norm(args.scheme) === 'last' || /^(ye|yeh|wo|woh|this|that)/.test(norm(args.scheme))
             ? st.schemes.find(x => x.id === lastSaved) ?? st.schemes[st.schemes.length - 1]
             : matchSchemes(args.scheme)[0];
           if (!sc) return { ok: false, say: `${args.scheme} wala scheme nahi mila. ${choose('Kaunsa', st.schemes.slice(-3).reverse())}` };
+          if (st.screen !== 'schemes') await pointAt(find('.rail-item', 'Schemes'));
           useStore.setState({ schemeQuery: sc.name });
           st.go('schemes');
           return { ok: true, say: `${sc.name} dikha diya.` };
         }
+        // Catalog tab: "suppliers dikhao", "prices kholo".
+        const TABS = { products: 'Products', prices: 'Prices', shops: 'Shops', suppliers: 'Suppliers' } as const;
+        const tab = TABS[norm(args?.tab) as keyof typeof TABS];
+        if (tab) {
+          if (st.screen !== 'catalog') { await pointAt(find('.rail-item', 'Catalog')); st.go('catalog'); await new Promise(r => setTimeout(r, 120)); }
+          await pointAt(find('[role="tab"]', tab));
+          useStore.setState({ catalogTab: tab });
+          return { ok: true, say: `Catalog mein ${tab} khul gaya.` };
+        }
+        if (st.screen !== PAGES[p]) await pointAt(find('.rail-item', NAMES[p]));
         st.go(PAGES[p]);
         return { ok: true, say: `${NAMES[p]} page khul gaya.` };
+      }
+      case 'show_letter': {
+        // "Rajwada scheme ka letter dikhao"; no name = the letter of the scheme being recorded, else the one just saved.
+        const q = String(args?.query ?? '').trim();
+        const cur = st.documents[st.documents.length - 1];
+        if (!q && cur) { useStore.setState({ viewDoc: cur }); return { ok: true, say: 'Letter khul gaya.' }; }
+        const sc = !q || /^(ye|yeh|wo|woh|this|that|last)/.test(norm(q)) ? st.schemes.find(x => x.id === lastSaved) : matchSchemes(q)[0];
+        if (!sc) return { ok: false, say: q ? `${q} wala scheme nahi mila.` : 'Kis scheme ka letter?' };
+        if (!sc.documents?.length) return { ok: false, say: `${sc.name} ka koi letter save nahi hai.` };
+        useStore.setState({ viewDoc: sc.documents[0] });
+        return { ok: true, say: `${sc.name} ka letter khul gaya.` };
       }
       case 'find_schemes': return findSchemes(args ?? {});
       case 'change_scheme': return await changeScheme(args ?? {});
@@ -604,7 +655,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
       case 'save_po': return await savePO();
       case 'po_action': return await poAction(args ?? {});
       case 'update_catalog': return await updateCatalog(args ?? {});
-      default: return (await extraTool(name, args ?? {})) ?? { ok: false, error: 'unknown tool' };
+      default: return (await extraTool(name, args ?? {})) ?? (await shopTool(name, args ?? {})) ?? { ok: false, error: 'unknown tool' };
     }
   } catch (e) {
     return { ok: false, error: (e as Error).message, say: `Nahi ho paya: ${(e as Error).message}` };

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Paperclip, Check, AlertCircle, Loader2, Camera } from 'lucide-react';
 import { readSchemeFile, describeFields } from '../utils/schemeDoc';
+import { DocThumbs } from './DocViewer';
 import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
 
@@ -10,6 +11,7 @@ export function DocUpload() {
   const input = useRef<HTMLInputElement>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [drag, setDrag] = useState(false);
+  const docs = useStore(s => s.documents);
 
   async function handle(files: FileList | null) {
     for (const f of Array.from(files || [])) {
@@ -40,6 +42,7 @@ export function DocUpload() {
         <Paperclip size={16} /> Upload scheme docs <span className="muted small">PDF, photo, DOCX</span>
       </button>
       <input ref={input} type="file" hidden multiple accept=".pdf,.docx,.txt,image/*" onChange={e => { handle(e.target.files); e.target.value = ''; }} />
+      <DocThumbs docs={docs} />
       {!!items.length && (
         <ul className="docs">
           {items.map(i => (

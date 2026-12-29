@@ -4,11 +4,15 @@ import multer from 'multer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { routes } from './routes.js';
+import { shopRoutes } from './shop.js';
 import { seedDemo } from './data.js';
 import { seedCatalog } from './catalogSeed.js';
 import { changes } from './store.js';
 import { createSession, availableProviders } from './voiceSession.js';
 import { extractScheme } from './extract.js';
+import { keepDoc, docFile, cleanUploads } from './docs.js';
+import { waStatus, waConnect, waLogout, waSendDocument, waResume } from './whatsapp.js';
+import { suppliers } from './data.js';
 import { authRoutes, authMiddleware } from './auth.js';
 
 const app = express();
@@ -56,6 +60,7 @@ app.post('/api/voice/log', (req, res) => {
   res.json({ ok: true });
 });
 
+app.use('/api/shop', shopRoutes());
 app.use('/api', routes);
 
 fs.mkdirSync('uploads', { recursive: true });
@@ -63,11 +68,44 @@ const upload = multer({ dest: 'uploads/', limits: { fileSize: 15 * 1024 * 1024 }
 app.post('/api/schemes/extract', upload.single('file'), async (req, res) => {
   if (!req.file) return res.status(400).json({ error: 'file required' });
   try {
-    const fields = await extractScheme(req.file.path, req.file.originalname);
-    res.json({ fields, document: { name: req.file.originalname, path: req.file.filename } });
+    const { fields, box } = await extractScheme(req.file.path, req.file.originalname);
+    const kept = await keepDoc(req.file.path, req.file.originalname, req.file.mimetype, box);
+    res.json({ fields, document: { name: req.file.originalname, ...kept } });
   } catch (e: any) {
+    fs.rmSync(req.file.path, { force: true });
     res.status(422).json({ error: e.message });
   }
+});
+// Scheme letters / photos, only for signed-in users (this route is behind the /api auth check).
+app.get('/api/docs/:name', (req, res) => {
+  const f = docFile(req.params.name);
+  if (!f) return res.status(404).json({ error: 'not found' });
+  res.setHeader('Cache-Control', 'private, max-age=86400');
+  res.sendFile(f);
+});
+cleanUploads();
+setInterval(() => cleanUploads(), 86_400_000).unref();
+
+// ---------- WhatsApp (Baileys) ----------
+app.get('/api/wa/status', (_req, res) => res.json(waStatus()));
+app.post('/api/wa/connect', async (_req, res) => {
+  try { await waConnect(); for (let i = 0; i < 30 && waStatus().state === 'connecting'; i++) await new Promise(r => setTimeout(r, 200)); res.json(waStatus()); }
+  catch (e: any) { res.status(500).json({ error: e.message }); }
+});
+app.post('/api/wa/logout', async (_req, res) => { await waLogout(); res.json(waStatus()); });
+// Only to a saved supplier's number (looked up here, never taken from the request).
+app.post('/api/wa/send-po', upload.single('file'), async (req, res) => {
+  try {
+    const sup = suppliers.get(String(req.body?.supplier_id ?? ''));
+    if (!sup) return res.status(400).json({ error: 'supplier nahi mila' });
+    const phone = String((sup as { phone?: string }).phone ?? '').replace(/\D/g, '');
+    if (phone.length < 10) return res.status(400).json({ error: 'no_phone' });
+    if (!req.file) return res.status(400).json({ error: 'PDF missing' });
+    const pdf = fs.readFileSync(req.file.path);
+    fs.rmSync(req.file.path, { force: true });
+    await waSendDocument(phone, pdf, String(req.body.file_name || 'PO.pdf'), String(req.body.text ?? '').slice(0, 3000));
+    res.json({ ok: true, to: sup.name });
+  } catch (e: any) { res.status(502).json({ error: e.message }); }
 });
 
 // Serve the built site when it exists (Render / production). In dev, Vite serves it on :5173.
@@ -78,6 +116,7 @@ if (fs.existsSync('dist/index.html')) {
 
 seedDemo();
 seedCatalog();
+waResume();
 
 const PORT = Number(process.env.PORT || 3001);
 app.listen(PORT, '0.0.0.0', () => console.log(`Server on port ${PORT}`));

@@ -10,6 +10,8 @@ import { cameraReady, takePhoto } from '../camera';
 import { readSchemeFile, describeFields } from '../schemeDoc';
 import { undoLast, pushUndo } from './undo';
 import type { PO, Product, Scheme } from '../../domain/types';
+import { poPdfFile } from '../poPdf';
+import { pointAt, pointScroll, find } from './pointer';
 
 type Result = Record<string, unknown> & { say?: string | null };
 const cat = () => useStore.getState().catalog as CatalogData;
@@ -23,7 +25,7 @@ const qtyWords = (units: number, cs: number) => {
 
 export const EXTRA_ACTIVITY: Record<string, string> = {
   best_scheme: 'Hisaab laga raha hai…', expiring_schemes: 'Dekh raha hai…', share_po: 'WhatsApp tayyar kar raha hai…',
-  camera: 'Camera…', undo: 'Wapas kar raha hai…',
+  camera: 'Camera…', undo: 'Wapas kar raha hai…', whatsapp_connect: 'WhatsApp…', app_control: 'Kar raha hai…', search_page: 'Search kar raha hai…', change_page: 'Page badal raha hai…', delete_rows: 'Hata raha hai…', call_contact: 'Call…',
 };
 
 export async function extraTool(name: string, a: any): Promise<Result | null> {
@@ -33,6 +35,20 @@ export async function extraTool(name: string, a: any): Promise<Result | null> {
     case 'share_po': return await sharePO(a);
     case 'camera': return await camera(a);
     case 'undo': return await undoLast();
+    case 'whatsapp_connect': {
+      // Open the window and start the QR at once: the owner only scans.
+      await pointAt(find('.wa-top'));
+      useStore.setState({ waOpen: true });
+      let s = await api.wa.status().catch(() => null);
+      if (s?.state === 'open') return { ok: true, say: `WhatsApp pehle se connected hai${s.me ? `, +${s.me}` : ''}.` };
+      // Answer at once; the window starts the QR itself and shows it in a second or two.
+      return { ok: true, say: 'QR aa raha hai. Phone mein WhatsApp, Linked devices, Link a device, aur scan kijiye.' };
+    }
+    case 'app_control': return appControl(a);
+    case 'search_page': return await searchPage(a);
+    case 'change_page': return await changePage(a);
+    case 'delete_rows': return await deleteRows(a);
+    case 'call_contact': return await callContact(a);
     default: return null;
   }
 }
@@ -87,6 +103,150 @@ function bestScheme(a: { product?: ProductDesc; cases?: number; detail?: boolean
   return { ok: true, count: list.length, say: `Sabse sasta: ${line(list[0])}.${list.length > 1 ? ` ${list.length - 1} aur scheme hain, sunaun?` : ''}` };
 }
 
+// ---------- app controls: theme, sound, close windows ----------
+let autoRaf = 0;
+const stopAuto = () => { if (autoRaf) cancelAnimationFrame(autoRaf); autoRaf = 0; };
+/** What to scroll: an open window first, then the catalog sheet, then the page. */
+function scrollArea(): HTMLElement {
+  const cands = ['.sheet-back .card', '.share-text', '.sheet-scroll', 'main.content'].flatMap(q => [...document.querySelectorAll<HTMLElement>(q)]);
+  return cands.find(e => e.scrollHeight > e.clientHeight + 8) ?? (document.scrollingElement as HTMLElement);
+}
+async function appControl(a: { action?: string }): Promise<Result> {
+  switch (a.action) {
+    case 'dark': case 'light': case 'toggle_theme': {
+      const { setTheme } = await import('../../components/ThemeToggle');
+      const t = a.action === 'toggle_theme' ? (document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark') : a.action;
+      await pointAt(find('.topbar .theme-btn, .login-theme'));
+      setTheme(t);
+      return { ok: true, say: t === 'dark' ? 'Night mode on.' : 'Day mode on.' };
+    }
+    case 'scroll_auto': {
+      // "Scroll karna shuru karo": keep scrolling slowly until "ruko / bas" or the end.
+      const el = scrollArea();
+      stopAuto();
+      await pointScroll(el, 1, () => {});
+      let last = -1;
+      const step = () => {
+        if (el.scrollTop === last || el.scrollTop + el.clientHeight >= el.scrollHeight - 2) { autoRaf = 0; return; }
+        last = el.scrollTop; el.scrollTop += 2.2; autoRaf = requestAnimationFrame(step);
+      };
+      autoRaf = requestAnimationFrame(step);
+      for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(ev, stopAuto, { once: true, passive: true });
+      return { ok: true, say: 'Scroll kar raha hoon. Rokna ho to "ruko" boliye.' };
+    }
+    case 'scroll_stop':
+      stopAuto();
+      return { ok: true, say: 'Ruk gaya.' };
+    case 'scroll_down': case 'scroll_up': case 'scroll_top': case 'scroll_bottom': {
+      stopAuto();
+      const el = scrollArea();
+      const step = Math.round(el.clientHeight * 0.8);
+      const top = a.action === 'scroll_top' ? 0 : a.action === 'scroll_bottom' ? el.scrollHeight : el.scrollTop + (a.action === 'scroll_down' ? step : -step);
+      await pointScroll(el, top < el.scrollTop ? -1 : 1, () => el.scrollTo({ top, behavior: 'smooth' }));
+      // A short reply ends the turn; an empty one made the model keep scrolling on its own.
+      return { ok: true, say: a.action === 'scroll_top' ? 'Upar aa gaya.' : a.action === 'scroll_bottom' ? 'Neeche aa gaya.' : 'Theek.', done: 'scrolled once; wait for the owner' };
+    }
+    case 'sound_on': case 'sound_off': {
+      await pointAt(find('.orb-sound'));
+      localStorage.setItem('sfx', a.action === 'sound_on' ? 'on' : 'off');
+      window.dispatchEvent(new Event('sfxchange'));
+      return { ok: true, say: a.action === 'sound_on' ? 'Sound on.' : 'Sound band.' };
+    }
+    case 'close':
+      await pointAt(find('.sheet-back [aria-label="Close"], .cam-close, .doc-view [aria-label="Close"]'));
+      useStore.setState({ share: null, waOpen: false, camera: 'off', viewDoc: null, call: null });
+      return { ok: true, say: 'Band kar diya.' };
+    case 'expiry': {
+      localStorage.removeItem('expiry-hide');
+      await pointAt(find('.expiry-text') ?? find('.rail-item', 'Schemes'));
+      useStore.setState({ schemeQuery: '' }); useStore.getState().go('schemes');
+      return expiringSchemes({});
+    }
+    default: return { ok: false, say: 'Kya kholun?' };
+  }
+}
+
+// ---------- search box: type what the owner said into the page's search ----------
+async function searchPage(a: { text?: string; page?: 'schemes' | 'catalog' }): Promise<Result> {
+  const text = String(a.text ?? '').trim();
+  if (!text) return { ok: false, say: 'Kya search karun?' };
+  const st = useStore.getState();
+  // Search lives on Schemes and Catalog (products). Stay where the owner is if it has a search box.
+  const lc = text.toLowerCase();
+  const schemeHits = st.schemes.filter(s => (s.name + ' ' + s.given_by).toLowerCase().includes(lc)).length;
+  const productHits = cat().products.filter(p => `${p.name} ${p.brand} ${p.company}`.toLowerCase().includes(lc)).length;
+  // Where to search: the page asked for, unless it has nothing and the other page does.
+  let want: 'schemes' | 'catalog' = a.page ?? (st.screen === 'schemes' ? 'schemes' : 'catalog');
+  if (want === 'schemes' && !schemeHits && productHits) want = 'catalog';
+  if (want === 'catalog' && !productHits && schemeHits) want = 'schemes';
+  if (st.screen !== want) { await pointAt(find('.rail-item', want === 'schemes' ? 'Schemes' : 'Catalog')); st.go(want); }
+  if (want === 'catalog' && !['Products', 'Prices'].includes(useStore.getState().catalogTab)) useStore.setState({ catalogTab: 'Products' });
+  await new Promise(r => setTimeout(r, 150));
+  const box = find('input.search') as HTMLInputElement | null;
+  if (!box) return { ok: false, say: 'Search box nahi mila.' };
+  await pointAt(box);
+  box.focus();
+  // React-controlled input: set through the native setter so onChange fires, one letter at a time.
+  const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  set.call(box, ''); box.dispatchEvent(new Event('input', { bubbles: true }));
+  for (let i = 1; i <= text.length; i++) {
+    set.call(box, text.slice(0, i)); box.dispatchEvent(new Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, Math.min(55, 700 / text.length)));
+  }
+  box.blur();
+  if (want === 'schemes') return { ok: true, say: schemeHits ? `${text}: ${schemeHits} scheme mile.` : `${text} ka koi scheme nahi mila.` };
+  return { ok: true, say: productHits ? `${text}: catalog mein ${productHits} products mile.` : `${text} catalog mein nahi mila.` };
+}
+
+// ---------- pager: next / previous / page N / rows 51 to 100 ----------
+async function changePage(a: { action?: 'next' | 'prev' | 'first' | 'last' | 'goto'; page?: number; row?: number }): Promise<Result> {
+  const { pagers } = await import('../../components/Pager');
+  const vis = [...pagers].filter(h => { const r = h.el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+  if (!vis.length) return { ok: false, say: 'Is page pe aur pages nahi hain.' };
+  // The pager nearest the bottom of the screen is the main list on this page.
+  const h = vis.sort((x, y) => y.el.getBoundingClientRect().top - x.el.getBoundingClientRect().top)[0];
+  let to = h.page;
+  if (a.row) to = Math.floor((Number(a.row) - 1) / h.size);
+  else if (a.action === 'next') to = h.page + 1;
+  else if (a.action === 'prev') to = h.page - 1;
+  else if (a.action === 'first') to = 0;
+  else if (a.action === 'last') to = h.pages - 1;
+  else if (a.page) to = Number(a.page) - 1;
+  if (to < 0) return { ok: false, say: 'Ye pehla page hi hai.' };
+  if (to > h.pages - 1) return { ok: false, say: `Sirf ${h.pages} page hain, ${h.total} items.` };
+  if (to === h.page) return { ok: true, say: `Ye page ${to + 1} hi hai.` };
+  // Click the real button when it is there (next / previous / that number), else jump straight.
+  h.el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  await new Promise(r => setTimeout(r, 200));
+  const btn = to === h.page + 1 ? h.el.querySelector<HTMLElement>('[aria-label="Next page"]')
+    : to === h.page - 1 ? h.el.querySelector<HTMLElement>('[aria-label="Previous page"]')
+    : [...h.el.querySelectorAll<HTMLElement>('.pg')].find(b => b.textContent?.trim() === String(to + 1)) ?? h.el;
+  await pointAt(btn);
+  h.setPage(to);
+  const from = to * h.size + 1, upto = Math.min(h.total, (to + 1) * h.size);
+  return { ok: true, say: `Page ${to + 1}: ${from} se ${upto}.` };
+}
+
+// ---------- call a supplier / shop ----------
+async function callContact(a: { name?: string }): Promise<Result> {
+  const c = cat();
+  const q = String(a.name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!q) return { ok: false, say: 'Kisko call karun?' };
+  const all = [...c.suppliers, ...c.shops] as { id: string; name: string; phone?: string }[];
+  const hits = all.filter(x => x.name.toLowerCase().replace(/[^a-z0-9]/g, '').includes(q));
+  if (!hits.length) return { ok: false, say: `${a.name} list mein nahi hai.` };
+  if (hits.length > 1) return { ok: false, say: `Kaunsa: ${hits.slice(0, 3).map(x => x.name).join(' ya ')}?` };
+  const x = hits[0];
+  if (!x.phone) {
+    useStore.setState({ catalogTab: 'Suppliers' }); useStore.getState().go('catalog');
+    return { ok: false, say: `${x.name} ka number save nahi hai. Number boliye?` };
+  }
+  useStore.setState({ call: { name: x.name, phone: x.phone } });
+  await new Promise(r => setTimeout(r, 150));
+  await pointAt(find('.call-btn'), false);
+  return { ok: true, say: `${x.name} ka number screen pe hai, hara Call button dabaiye.` };
+}
+
 // ---------- expiry ----------
 function expiringSchemes(a: { days?: number; detail?: boolean }): Result {
   const days = Math.max(1, Math.min(60, Number(a.days) || 7));
@@ -119,6 +279,12 @@ export async function openShare(po: PO) {
   return { names, phone: sup?.phone };
 }
 
+/** WhatsApp button on the saved PO row, when it is on screen. */
+const poRowWa = (no?: number) => {
+  const row = [...document.querySelectorAll('tr')].find(r => r.querySelector('td')?.textContent?.trim() === `PO ${no}`);
+  return (row?.querySelector('button[aria-label="Send on WhatsApp"]') as HTMLElement) ?? null;
+};
+
 async function sharePO(a: { numbers?: number[]; last?: boolean; phone?: string }): Promise<Result> {
   const all = await api.pos();
   if (!all.length) return { ok: false, say: 'Abhi koi PO save nahi hai.' };
@@ -136,7 +302,22 @@ async function sharePO(a: { numbers?: number[]; last?: boolean; phone?: string }
       const { refreshData } = await import('../api'); await refreshData();
     }
   }
+  const sup = cat().suppliers.find(s => s.id === po.supplier_id);
+  // Linked WhatsApp + saved number: send straight away, fully automatic.
+  const wa = await api.wa.status().catch(() => null);
+  await pointAt(poRowWa(po.no));
+  if (wa?.state === 'open' && sup?.phone) {
+    const names = { shop: cat().shops.find(s => s.id === po.shop_id)?.name ?? po.shop_id, supplier: sup.name };
+    try {
+      await api.wa.sendPO(sup.id, await poPdfFile(po, names), poMessage(po, names));
+      return { ok: true, say: `PO ${po.no} ${sup.name} ko WhatsApp pe bhej diya.` };
+    } catch (e) {
+      await openShare(po);
+      return { ok: false, say: `Seedha nahi gaya: ${(e as Error).message}. Hara button dabake bhejiye.` };
+    }
+  }
   const { names, phone } = await openShare(po);
+  if (wa?.state === 'open' && !phone) return { ok: false, say: `${names.supplier} ka WhatsApp number boliye, phir main seedha bhej dunga.` };
   const more = a.numbers && a.numbers.length > 1 ? ' Ek baar mein ek PO bhejte hain.' : '';
   return { ok: true, say: `PO ${po.no} ${names.supplier} ke liye tayyar. Hara WhatsApp button dabaiye.${phone ? '' : ' Unka number save nahi hai, chahen to boliye.'}${more}` };
 }
@@ -146,6 +327,7 @@ async function camera(a: { action?: 'open' | 'capture' | 'close' }): Promise<Res
   const st = useStore.getState();
   if (a.action === 'close') { useStore.setState({ camera: 'off' }); return { ok: true, say: 'Camera band.' }; }
   if (a.action !== 'capture') {
+    await pointAt(find('.drop.cam'));
     const ok = await cameraReady();
     return ok ? { ok: true, say: 'Camera khul gaya. Letter dikhaiye, phir "photo lo" boliye.' } : { ok: false, say: 'Camera nahi khula. Permission dijiye.' };
   }
@@ -168,4 +350,65 @@ async function camera(a: { action?: 'open' | 'capture' | 'close' }): Promise<Res
     const none = /scheme nahi mila/.test((e as Error).message);
     return { ok: false, say: none ? 'Photo mein scheme nahi dikha. Letter frame mein laake phir "photo lo" boliye.' : 'Photo padh nahi paya. Thoda paas laake, roshni mein, phir "photo lo" boliye.', error: (e as Error).message };
   }
+}
+
+// Bulk delete by serial number ("3 se 2010 tak delete"). Two steps: ask with the count and the
+// first and last names, delete only on the confirming call for the same range. Undo puts all back.
+let pendingRows: string | null = null;
+const MAX_DELETE = 10; // safety: a slip of the tongue can't wipe the catalog
+async function deleteRows(a: { from?: number; to?: number; this_page?: boolean; confirm?: boolean }): Promise<Result> {
+  const st = useStore.getState();
+  const { shownProducts } = await import('../../screens/Catalog');
+  const onSheet = st.screen === 'catalog' && st.catalogTab === 'Products' && shownProducts.rows;
+  const list = onSheet ? shownProducts.rows! : cat().products;
+  let from = Math.round(Number(a.from)), to = Math.round(Number(a.to ?? a.from));
+  if (a.this_page && onSheet) {
+    const { pagers } = await import('../../components/Pager');
+    const h = [...pagers].find(x => x.el.getBoundingClientRect().height > 0);
+    if (h) { from = h.page * h.size + 1; to = Math.min(h.total, from + h.size - 1); }
+    if (to - from + 1 > MAX_DELETE) return { ok: false, say: `Ye page ${to - from + 1} ka hai. Main ek baar mein sirf ${MAX_DELETE} hi delete kar sakti hoon. Jaise ${from} se ${from + MAX_DELETE - 1}?` };
+  }
+  if (!from || !to) { pendingRows = null; return { ok: false, say: 'Kaunse number se kaunse number tak?' }; }
+  if (from > to) [from, to] = [to, from];
+  if (from < 1 || to > list.length) { pendingRows = null; return { ok: false, say: `Sirf 1 se ${list.length} tak number hain.` }; }
+  if (to - from + 1 > MAX_DELETE) { pendingRows = null; return { ok: false, say: `Main ek baar mein sirf ${MAX_DELETE} hi delete kar sakti hoon. Jaise ${from} se ${from + MAX_DELETE - 1}?` }; }
+  const pick = list.slice(from - 1, to);
+  const inScheme = new Set(st.schemes.flatMap(s => s.product_ids));
+  const go = pick.filter(p => !inScheme.has(p.id));
+  if (!go.length) return { ok: false, say: 'Ye sab products kisi scheme mein hain. Pehle scheme hatao.' };
+  const key = `${from}-${to}-${go.length}`;
+  if (!a.confirm || pendingRows !== key) {
+    pendingRows = key;
+    if (!onSheet) { st.go('catalog'); useStore.setState({ catalogTab: 'Products' }); }
+    const { pagers } = await import('../../components/Pager');
+    const h = [...pagers].find(x => x.el.getBoundingClientRect().height > 0);
+    if (h) h.setPage(Math.floor((from - 1) / h.size)); // show where the range starts
+    markRows(from, to, new Set(pick.flatMap((x, i) => inScheme.has(x.id) ? [from + i] : [])));
+    const held = pick.filter(x => inScheme.has(x.id));
+    const keptSay = !held.length ? '' : held.length === 1
+      ? ` ${held[0].name} scheme mein chal raha hai, wo nahi hatega.`
+      : ` ${held.length} products scheme mein chal rahe hain, jaise ${held[0].name}. Wo nahi hatenge.`;
+    const names = go.length === 1 ? go[0].name : `pehla ${go[0].name}, aakhri ${go[go.length - 1].name}`;
+    return { ok: false, say: `Pakka delete karun: ${from} se ${to}, ${go.length} products? ${names}.${keptSay}` };
+  }
+  pendingRows = null;
+  markRows(0, -1);
+  const { removed } = await api.removeProducts(go.map(p => p.id));
+  pushUndo(`${removed.length} products delete`, () => api.restoreProducts(removed));
+  const { refreshData } = await import('../api'); await refreshData();
+  return { ok: true, say: `${removed.length} products hata diye. Galti ho to undo boliye.` };
+}
+
+/** Tint the rows about to be deleted (by their serial number) and bring the first into view. */
+function markRows(from: number, to: number, keep = new Set<number>()) {
+  document.querySelectorAll('tr.vdel').forEach(r => r.classList.remove('vdel'));
+  if (to < from) return;
+  setTimeout(() => {
+    const rows = [...document.querySelectorAll<HTMLTableRowElement>('main tr')].filter(r => {
+      const n = Number(r.querySelector('.sr')?.textContent); return n >= from && n <= to && !keep.has(n);
+    });
+    rows.forEach(r => r.classList.add('vdel'));
+    rows[0]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => rows.forEach(r => r.classList.remove('vdel')), 15_000);
+  }, 150);
 }
