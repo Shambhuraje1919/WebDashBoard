@@ -20,8 +20,9 @@ import { authRoutes, authMiddleware } from './auth.js';
 const app = express();
 app.set('trust proxy', 1); // behind Render's proxy: req.secure reflects HTTPS
 // The mobile app (freedive-mobile) runs on its own address and signs in with a Bearer token (no cookies).
-// Allowed: the dev app on port 5174 and any address in MOBILE_ORIGINS (comma separated).
-const MOBILE_ORIGINS = new Set((process.env.MOBILE_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean));
+// Allowed: the dev app on port 5174, the app on Vercel, and any address in MOBILE_ORIGINS (comma separated).
+const MOBILE_ORIGINS = new Set(['https://freedive-mobile.vercel.app',
+  ...(process.env.MOBILE_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)]);
 app.use((req, res, next) => {
   const o = req.headers.origin;
   if (o && (MOBILE_ORIGINS.has(o) || /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):5174$/.test(o))) {
