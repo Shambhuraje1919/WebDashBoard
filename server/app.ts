@@ -14,6 +14,7 @@ import { keepDoc, docFile, cleanUploads } from './docs.js';
 import { waStatus, waConnect, waLogout, waSendDocument, waResume, setIncoming } from './whatsapp.js';
 import { handleWhatsApp, tryChat, whoIs, gemini } from './waAgent.js';
 import { textInstructions, geminiTools, HEARD } from './voiceConfig.js';
+import { promptCache, dropCache } from './promptCache.js';
 import { suppliers } from './data.js';
 import { authRoutes, authMiddleware } from './auth.js';
 
@@ -66,9 +67,21 @@ app.post('/api/voice/turn', async (req, res) => {
   if (!audioOk) return res.status(400).json({ error: 'only audio clips allowed' });
   try {
     const t0 = Date.now();
-    const d = await gemini({ systemInstruction: { parts: [{ text: textInstructions() }] }, contents, tools: geminiTools(HEARD),
-      generationConfig: { temperature: 0.2, thinkingConfig: { thinkingLevel: 'minimal' } } }, process.env.TEXT_MODEL || undefined);
-    res.json({ parts: d?.candidates?.[0]?.content?.parts ?? [], ms: Date.now() - t0 });
+    const model = process.env.TEXT_MODEL || process.env.WA_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+    const system = textInstructions(), tools = geminiTools(HEARD);
+    const generationConfig = { temperature: 0.2, thinkingConfig: { thinkingLevel: 'minimal' } };
+    // Instructions + tools from the explicit cache (always the cheap rate); the normal request if caching fails.
+    const cache = await promptCache(model, system, tools);
+    let d: any, via = 'full';
+    if (cache) {
+      try { d = await gemini({ cachedContent: cache, contents, generationConfig }, model); via = 'cache'; }
+      catch (e) { dropCache(cache); console.warn('[cache] call failed, sending in full:', (e as Error).message); }
+    }
+    d ??= await gemini({ systemInstruction: { parts: [{ text: system }] }, contents, tools, generationConfig }, model);
+    const u = d?.usageMetadata ?? {};
+    // Token counts per call, for real cost numbers (prompt includes cached tokens).
+    res.json({ parts: d?.candidates?.[0]?.content?.parts ?? [], ms: Date.now() - t0,
+      usage: { via, prompt: u.promptTokenCount ?? 0, cached: u.cachedContentTokenCount ?? 0, out: (u.candidatesTokenCount ?? 0) + (u.thoughtsTokenCount ?? 0) } });
   } catch (e: any) {
     res.status(502).json({ error: e.message });
   }
