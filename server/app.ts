@@ -11,7 +11,8 @@ import { changes } from './store.js';
 import { createSession, availableProviders } from './voiceSession.js';
 import { extractScheme } from './extract.js';
 import { keepDoc, docFile, cleanUploads } from './docs.js';
-import { waStatus, waConnect, waLogout, waSendDocument, waResume } from './whatsapp.js';
+import { waStatus, waConnect, waLogout, waSendDocument, waResume, setIncoming } from './whatsapp.js';
+import { handleWhatsApp, tryChat, whoIs } from './waAgent.js';
 import { suppliers } from './data.js';
 import { authRoutes, authMiddleware } from './auth.js';
 
@@ -87,6 +88,13 @@ cleanUploads();
 setInterval(() => cleanUploads(), 86_400_000).unref();
 
 // ---------- WhatsApp (Baileys) ----------
+setIncoming(handleWhatsApp, phone => !!whoIs(phone)); // WhatsApp AI: allowed numbers chat with FreeDive
+app.post('/api/wa/try', async (req, res) => {
+  const text = String(req.body?.text ?? '').trim().slice(0, 1000);
+  if (!text) return res.status(400).json({ error: 'text needed' });
+  try { res.json({ reply: await tryChat(text, req.body?.as ? String(req.body.as) : undefined) }); }
+  catch (e) { res.status(502).json({ error: (e as Error).message }); }
+});
 app.get('/api/wa/status', (_req, res) => res.json(waStatus()));
 app.post('/api/wa/connect', async (_req, res) => {
   try { await waConnect(); for (let i = 0; i < 30 && waStatus().state === 'connecting'; i++) await new Promise(r => setTimeout(r, 200)); res.json(waStatus()); }

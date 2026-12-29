@@ -77,6 +77,7 @@ export const api = {
     status: () => req('/api/wa/status').then(r => j<WAStatus>(r)),
     connect: () => post('/api/wa/connect').then(r => j<WAStatus>(r)),
     logout: () => post('/api/wa/logout').then(r => j<WAStatus>(r)),
+    tryChat: (text: string, as?: string) => post('/api/wa/try', { text, as }).then(r => j<{ reply: string }>(r)),
     sendPO: (supplier_id: string, file: File, text: string) => {
       const fd = new FormData();
       fd.append('supplier_id', supplier_id); fd.append('text', text); fd.append('file_name', file.name); fd.append('file', file);

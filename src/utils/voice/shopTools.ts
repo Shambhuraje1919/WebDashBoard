@@ -37,7 +37,8 @@ export async function openShop(tab: ShopTab) {
 }
 
 function product(d: ProductDesc | undefined): Product | string {
-  const m = matchProducts(d ?? {}, cat().products);
+  let m = matchProducts(d ?? {}, cat().products);
+  if (!m.length && d && (d.type || d.category)) m = matchProducts({ ...d, type: undefined, category: undefined }, cat().products);
   if (m.length === 1) return m[0];
   return m.length ? whichProduct(m) : notFound(d ?? {}, cat().products);
 }
@@ -85,7 +86,7 @@ async function recordSale(a: { items?: { product?: ProductDesc; cases?: number; 
   await openShop('Aaj');
   // Warn at once if something just went low.
   const low = lowStock(useStore.getState().shop!.moves, cat().products).filter(x => rows.some(r => r.product_id === x.p.id));
-  const warn = low.length ? ` ${low[0].p.name} sirf ${peti(Math.max(0, low[0].n), low[0].p)} bacha, order karun?` : '';
+  const warn = !low.length ? '' : low[0].n <= 0 ? ` ${low[0].p.name} ka stock khatam dikh raha hai, ginti bata dijiye.` : ` ${low[0].p.name} sirf ${peti(low[0].n, low[0].p)} bacha, order karun?`;
   return { ok: true, say: `Likh liya: ${said.join(', ')}.${warn}` };
 }
 
@@ -311,11 +312,11 @@ async function shopInfo(a: { action?: string; date?: string; license_no?: string
 }
 
 // ---------- settings: profile, orb look, language, voice ----------
-export async function settingsTool(a: { action?: string; value?: string }): Promise<Result> {
+export async function settingsTool(a: { action?: string; value?: string; phone?: string; role?: string }): Promise<Result> {
   const { LANGS, ORB_COLORS, VOICES } = await import('../../domain/profile');
   const st = useStore.getState(), pr = st.profile;
   const v = norm(a.value);
-  const open = async (tab: 'Profile' | 'Orb' | 'Bhasha') => {
+  const open = async (tab: 'Profile' | 'Orb' | 'Bhasha' | 'WhatsApp AI') => {
     if (st.screen !== 'settings') { await pointAt(find('.rail-item', 'Settings') ?? find('.rail-item', 'सेटिंग')); st.go('settings'); await new Promise(r => setTimeout(r, 150)); }
     useStore.setState({ settingsTab: tab });
   };
@@ -360,6 +361,21 @@ export async function settingsTool(a: { action?: string; value?: string }): Prom
       await open('Orb'); await set({ orb: { ring: on } }, 'orb ki lehar');
       return { ok: true, say: on ? 'Lehar chalu kar di.' : 'Lehar band kar di.' };
     }
+    case 'wa_add': case 'wa_remove': {
+      const d = String(a.phone ?? '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '');
+      if (a.action === 'wa_remove') {
+        const x = pr.wa_allowed.find(u => (d && u.phone === d) || (v && norm(u.name) === v));
+        if (!x) return { ok: false, say: 'Ye number WhatsApp AI list mein nahi hai.' };
+        await set({ wa_allowed: pr.wa_allowed.filter(u => u !== x) }, 'WhatsApp AI list');
+        return { ok: true, say: `${x.name} ko WhatsApp AI se hata diya.` };
+      }
+      if (!a.value?.trim()) return { ok: false, say: 'Unka naam?' };
+      if (!/^[6-9]\d{9}$/.test(d) || /(\d)\1{4,}$/.test(d)) return { ok: false, say: 'Number poora 10 digit ka boliye.' };
+      if (pr.wa_allowed.some(u => u.phone === d)) return { ok: true, say: 'Ye number pehle se list mein hai.' };
+      useStore.setState({ settingsTab: 'WhatsApp AI' }); await open('WhatsApp AI' as never);
+      await set({ wa_allowed: [...pr.wa_allowed, { name: a.value.trim(), phone: d, role: a.role === 'owner' ? 'owner' : 'staff' }] }, 'WhatsApp AI list');
+      return { ok: true, say: `${a.value.trim()} ab WhatsApp pe FreeDive se baat kar sakte hain${a.role === 'owner' ? '' : ': bikri, stock aur maal'}.` };
+    }
     case 'owner_name': case 'shop_name': case 'city': case 'phone': case 'whatsapp': case 'email': case 'address': case 'pincode':
     case 'state': case 'shop_type': case 'license_type': case 'gstin': case 'pan': case 'upi': case 'open_time': case 'close_time': {
       const val = a.value?.trim() ?? '';
@@ -376,7 +392,7 @@ export async function settingsTool(a: { action?: string; value?: string }): Prom
       return { ok: true, say: `${what[a.action]} likh liya: ${val}.` };
     }
     default: {
-      const tab = /(orb|rang|awaaz|voice|size|lehar)/.test(v) ? 'Orb' : /(bhasha|language|भाषा)/.test(v) ? 'Bhasha' : 'Profile';
+      const tab = /whatsapp/.test(v) ? 'WhatsApp AI' : /(orb|rang|awaaz|voice|size|lehar)/.test(v) ? 'Orb' : /(bhasha|language|भाषा)/.test(v) ? 'Bhasha' : 'Profile';
       await open(tab);
       return { ok: true, say: v ? `${tab} khul gaya.` : 'Settings khul gaya.' };
     }

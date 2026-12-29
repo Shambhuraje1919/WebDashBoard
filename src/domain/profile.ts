@@ -2,11 +2,15 @@
 export type Lang = 'hinglish' | 'hindi' | 'marathi';
 export type OrbColor = 'aurora' | 'ocean' | 'sunset' | 'emerald' | 'gold' | 'rose';
 export type OrbSize = 's' | 'm' | 'l';
+/** A person allowed to use the WhatsApp AI. phone: 10 digits. staff: sales, stock and deliveries only. */
+export interface WaUser { name: string; phone: string; role: 'owner' | 'staff' }
 export interface Profile {
   owner_name: string; shop_name: string; phone: string; city: string;
   whatsapp: string; email: string; photo: string; // photo: small JPEG data URL
   address: string; pincode: string; state: string; shop_type: string; open_time: string; close_time: string;
   license_type: string; gstin: string; pan: string; upi: string;
+  wa_ai: boolean; // WhatsApp AI on/off
+  wa_allowed: WaUser[]; // who may talk to the AI on WhatsApp
   lang: Lang; voice: string;
   orb: { color: OrbColor; size: OrbSize; ring: boolean };
 }
@@ -14,6 +18,7 @@ export const DEFAULT_PROFILE: Profile = {
   owner_name: '', shop_name: '', phone: '', city: '',
   whatsapp: '', email: '', photo: '', address: '', pincode: '', state: 'Maharashtra', shop_type: 'Wine shop', open_time: '10:00', close_time: '22:30',
   license_type: '', gstin: '', pan: '', upi: '',
+  wa_ai: true, wa_allowed: [],
   lang: 'hinglish', voice: 'Aoede', orb: { color: 'aurora', size: 'm', ring: true },
 };
 /** Gemini Live voices: label shown to the owner. */
@@ -49,6 +54,10 @@ export function mergeProfile(cur: Profile, b: any): Profile {
   if (b?.pan !== undefined) next.pan = s(b.pan, 10).toUpperCase().replace(/\s/g, '');
   if (b?.upi !== undefined) next.upi = s(b.upi, 60).replace(/\s/g, '').toLowerCase();
   for (const k of ['open_time', 'close_time'] as const) if (b?.[k] !== undefined && /^(\d{2}:\d{2})?$/.test(b[k])) next[k] = b[k];
+  if (typeof b?.wa_ai === 'boolean') next.wa_ai = b.wa_ai;
+  if (Array.isArray(b?.wa_allowed)) next.wa_allowed = b.wa_allowed
+    .map((u: any) => ({ name: s(u?.name, 40), phone: String(u?.phone ?? '').replace(/\D/g, '').slice(-10), role: u?.role === 'owner' ? 'owner' as const : 'staff' as const }))
+    .filter((u: WaUser) => /^[6-9]\d{9}$/.test(u.phone)).slice(0, 20);
   if (b?.photo !== undefined && (b.photo === '' || (/^data:image\/(jpeg|png|webp);base64,/.test(b.photo) && b.photo.length < 400_000))) next.photo = b.photo;
   if (LANGS.some(l => l.id === b?.lang)) next.lang = b.lang;
   if (VOICES.some(v => v.id === b?.voice)) next.voice = b.voice;

@@ -88,7 +88,7 @@ Six jobs; pick the tool from what the owner wants:
  - "Kahan se lun sasta / sabse sasta supplier" -> cheapest_supplier.
  - "15 August dry day hai" -> shop_info add_dry_day (date YYYY-MM-DD, next such date); "license 31 March ko khatam" -> shop_info set_license; "dry day kab hai" -> shop_info dry_days.
  - "Register dikhao / excise register / stock register print karo" -> show_register (print true if print / PDF / download asked).
-6. SETTINGS (a language request ALWAYS calls settings language, even if you think you already speak it): "Marathi mein bolo / Hindi mein baat karo / Hinglish" -> settings language; "aadmi ki awaaz" -> settings voice; "orb ka rang hara karo" -> orb_color; "orb bada / chhota karo" -> orb_size; "lehar band karo" -> ring; "mera naam Ramesh hai", "dukaan ka naam ...", "mera UPI ... hai", "pata ...", "GST number ...", "dukaan 10 baje khulti hai" -> the matching profile action; "settings / profile kholo" -> settings open. "Bhasha / orb / profile mein jao / kholo / dikhao" = settings open with value "bhasha" / "orb" / "profile", NEVER settings language. Settings save by themselves: "save karo" there = say "Save ho gaya." with no tool.
+6. SETTINGS (a language request ALWAYS calls settings language, even if you think you already speak it): "Marathi mein bolo / Hindi mein baat karo / Hinglish" -> settings language; "aadmi ki awaaz" -> settings voice; "orb ka rang hara karo" -> orb_color; "orb bada / chhota karo" -> orb_size; "lehar band karo" -> ring; "mera naam Ramesh hai", "dukaan ka naam ...", "mera UPI ... hai", "pata ...", "GST number ...", "dukaan 10 baje khulti hai" -> the matching profile action; "settings / profile kholo" -> settings open; "Raju 98... ko WhatsApp AI mein jodo / staff ko WhatsApp pe allow karo" -> settings wa_add (value = name, phone, role staff unless owner said malik); "Raju ko WhatsApp AI se hatao" -> wa_remove. "Bhasha / orb / profile mein jao / kholo / dikhao" = settings open with value "bhasha" / "orb" / "profile", NEVER settings language. Settings save by themselves: "save karo" there = say "Save ho gaya." with no tool.
  Amounts are rupees as spoken ("5 hazaar" = 5000, "dedh lakh" = 150000). Never invent a sale, count or amount.
 The main job is 1 (adding new offers); when unsure, assume a new scheme.
 Never change the page on your own: the other jobs work in the background and you just say the result. Call show_page only when the owner asks to see or open a page ("PO dikhao", "mujhe wo page dikhav", "show me schemes"); "wo page" = the page of what was just discussed.
@@ -127,7 +127,7 @@ MORE JOBS:
 Questions about counts ("kitne SKU / products / brands hain") -> catalog_stats. Answers are short by default; send detail true only when the owner explicitly asks for more ("detail mein batao", "sab batao", "poori list"). Never add extra facts yourself. Never say you will check later: call the tool now.`;
 }
 
-const PRODUCT = SCHEME_FIELDS.properties.products.items;
+export const PRODUCT = SCHEME_FIELDS.properties.products.items;
 const NO_ARGS = { type: 'object', properties: {} };
 
 /** One list for both providers: name, description, JSON Schema parameters. */
@@ -198,7 +198,8 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
   { name: 'show_register', description: 'Open the daily excise stock register (opening, received, sold, closing) for a date; print it if asked.',
     parameters: { type: 'object', properties: { date: { type: 'string', description: 'YYYY-MM-DD, default today' }, print: { type: 'boolean' } } } },
   { name: 'settings', description: 'SETTINGS: language she speaks (Hinglish / Hindi / Marathi), her voice (male/female or name), orb colour, orb size, orb ring on/off, owner profile (name, shop name, city, phone), or just open settings. Times as HH:MM 24-hour (raat 10:30 = 22:30). UPI / email / GSTIN / PAN exactly as spelled.',
-    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['language', 'voice', 'orb_color', 'orb_size', 'ring', 'owner_name', 'shop_name', 'city', 'phone', 'whatsapp', 'email', 'address', 'pincode', 'state', 'shop_type', 'license_type', 'gstin', 'pan', 'upi', 'open_time', 'close_time', 'open'] },
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['language', 'voice', 'orb_color', 'orb_size', 'ring', 'owner_name', 'shop_name', 'city', 'phone', 'whatsapp', 'email', 'address', 'pincode', 'state', 'shop_type', 'license_type', 'gstin', 'pan', 'upi', 'open_time', 'close_time', 'wa_add', 'wa_remove', 'open'] },
+      phone: { type: 'string', description: 'wa_add / wa_remove: exactly the digits said' }, role: { type: 'string', enum: ['staff', 'owner'] },
       value: { type: 'string', description: 'for open: the tab (profile / orb / bhasha). Otherwise the owner\'s words for the new value, e.g. "marathi", "hara", "bada", "aur bada", "band", "aadmi", "Ramesh Patil"' } }, required: ['action'] } },
   { name: 'call_contact', description: 'Call (or WhatsApp chat) a supplier or shop by name: shows their number with a big Call button.',
     parameters: { type: 'object', properties: { name: { type: 'string' } } } },
@@ -224,7 +225,7 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
 export const OPENAI_TOOLS = TOOLS.map(t => ({ type: 'function', ...t }));
 
 /** Gemini uses OpenAPI-style upper-case types. */
-function toGemini(s: any): any {
+export function toGemini(s: any): any {
   if (Array.isArray(s)) return s.map(toGemini);
   if (!s || typeof s !== 'object') return s;
   const out: any = {};
