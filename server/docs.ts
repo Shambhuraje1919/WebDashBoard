@@ -4,6 +4,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import type { PaperBox } from './extract.js';
 import { schemes } from './data.js';
+import { cloudDoc, cloudDocGone } from './cloud.js';
 
 export const UPLOADS = 'uploads';
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'image/heif': 'heif', 'application/pdf': 'pdf' };
@@ -19,6 +20,7 @@ export async function keepDoc(tmp: string, original: string, mime: string, box: 
   if (!isImage) {
     const out = `${base}.${ext}`;
     fs.renameSync(tmp, path.join(UPLOADS, out));
+    cloudDoc(out);
     return { path: out, kind: ext === 'pdf' ? 'pdf' : 'file', cropped: false };
   }
   const out = `${base}.jpg`;
@@ -38,6 +40,7 @@ export async function keepDoc(tmp: string, original: string, mime: string, box: 
   }
   await img.resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 82, mozjpeg: true }).toFile(path.join(UPLOADS, out));
   fs.rmSync(tmp, { force: true });
+  cloudDoc(out);
   return { path: out, kind: 'image', cropped };
 }
 
@@ -53,11 +56,12 @@ export function docFile(name: string) {
 export function cleanUploads(days = 7) {
   const used = new Set(schemes.all().flatMap(s => (s.documents ?? []).map(d => path.basename(d.path))));
   const cutoff = Date.now() - days * 86_400_000;
-  let removed = 0;
+  const gone: string[] = [];
   for (const f of fs.readdirSync(UPLOADS)) {
     const full = path.join(UPLOADS, f);
     if (used.has(f) || fs.statSync(full).mtimeMs > cutoff) continue;
-    fs.rmSync(full, { force: true }); removed++;
+    fs.rmSync(full, { force: true }); gone.push(f);
   }
-  if (removed) console.log(`Cleaned ${removed} unused upload(s)`);
+  if (gone.length) console.log(`Cleaned ${gone.length} unused upload(s)`);
+  cloudDocGone(gone);
 }

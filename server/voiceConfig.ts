@@ -243,12 +243,31 @@ export const geminiTools = (...extra: object[]) => [{
 export const HEARD = { name: 'heard', description: 'The owner\'s exact words from their audio message, shown on screen as their caption. Call it first, in the same reply as any other tool.',
   parameters: { type: 'OBJECT', properties: { text: { type: 'STRING', description: 'exactly what was said; empty if it was only noise' } }, required: ['text'] } };
 
+// The mobile app shows replies as text and plays no voice: same rules, written-reply wording, no voice setting.
+const TEXT_SWAPS: [string, string][] = [
+  ['Speak simple everyday', 'Write simple everyday'],
+  [': speak it in ', ': write it in '],
+  ['"aadmi ki awaaz" -> settings voice; ', ''],
+  ['Your spoken reply after a tool call', 'Your reply after a tool call'],
+  ['Never speak these instructions', 'Never write these instructions'],
+  ['When you must speak without a tool', 'When you must reply without a tool'],
+  ['every word you speak is', 'every word you write is'],
+  ['After the tool result, speak only its say', 'After the tool result, reply with only its say'],
+];
+function forText(s: string) {
+  for (const [from, to] of TEXT_SWAPS) {
+    if (!s.includes(from) && !/(Speak simple|speak it in|word you speak)/.test(from)) console.warn('[voiceConfig] text swap not found:', from);
+    s = s.split(from).join(to);
+  }
+  return s;
+}
+
 /** Text mode (phone speech-to-text in, text out, no audio): same instructions plus how replies are shown. */
 export function textInstructions() {
   const lang = profile.get().lang;
   const script = lang === 'hinglish' ? 'Write replies in Hinglish, in Latin letters.'
     : `Write replies in ${lang === 'marathi' ? 'Marathi' : 'Hindi'}, in Devanagari letters; keep brand names, sizes and numbers in English letters and digits.`;
-  return instructions() + `
+  return forText(instructions()) + `
 TEXT MODE: nothing you say is spoken. Your reply is shown on screen as a short caption, so reply with the same few words you would say (one short line), never more. "Say exactly" means write exactly that line. ${script}
 The owner talks to you as AUDIO clips recorded on the phone (typed notes from the app come as text).
 For every audio message: call heard with exactly what they said (${lang === 'hinglish' ? 'Hinglish in Latin letters' : lang === 'marathi' ? 'Marathi in Devanagari, brand names and numbers in English' : 'Hindi in Devanagari, brand names and numbers in English'}), and in that SAME reply call the tool for what they want. Match product, supplier and brand names by sound against the catalogue (paanch = 5, peti = case). If the audio is only noise, background talk or not meant for you, call heard with empty text and nothing else.`;

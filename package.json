@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k -n web,api \"vite\" \"tsx watch server/app.ts\"",
+    "dev": "concurrently -k -n web,api \"vite\" \"tsx watch server/main.ts\"",
     "build": "vite build",
-    "start": "tsx server/app.ts",
+    "start": "tsx server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/engine.test.ts tests/shop.test.ts"
   },

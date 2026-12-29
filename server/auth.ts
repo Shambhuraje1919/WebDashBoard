@@ -1,6 +1,7 @@
 // Auth in the DSA-Web style: scrypt passwords + HttpOnly session cookie.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { cloudPush } from './cloud.js';
 import type { Request, Response, NextFunction, Router } from 'express';
 import express from 'express';
 
@@ -16,7 +17,7 @@ interface Session { username: string; expires: number }
 
 fs.mkdirSync('data', { recursive: true });
 const load = <T>(f: string, d: T): T => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d);
-const save = (f: string, v: unknown) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 2)); fs.renameSync(f + '.tmp', f); };
+const save = (f: string, v: unknown) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v, null, 2)); fs.renameSync(f + '.tmp', f); cloudPush(f, JSON.stringify(v)); };
 
 const hashPw = (pw: string, salt: string) => crypto.scryptSync(pw, salt, 64).toString('hex');
 

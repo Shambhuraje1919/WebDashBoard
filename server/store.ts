@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { cloudPush } from './cloud.js';
 
 fs.mkdirSync('data', { recursive: true });
 
@@ -23,6 +24,7 @@ function save(file: string, v: unknown) {
 }
 function saved(file: string, v: unknown) {
   save(file, v);
+  cloudPush(file, JSON.stringify(v));
   changes.emit('change', file.replace(/^data\//, '').replace(/\.json$/, ''));
 }
 
