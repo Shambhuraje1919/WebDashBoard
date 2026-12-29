@@ -51,7 +51,9 @@ app.use('/api', authMiddleware);
 // ?provider=openai|gemini forces one (used for client-side fallback); default prefers OpenAI.
 app.post('/api/voice/session', async (req, res) => {
   try {
-    res.json({ ...(await createSession(String(req.query.provider || ''))), providers: availableProviders() });
+    // resume = Gemini session handle (opaque, from Google): only well-formed ones pass.
+    const resume = typeof req.query.resume === 'string' && /^[\w\-+/=.:]{8,512}$/.test(req.query.resume) ? req.query.resume : undefined;
+    res.json({ ...(await createSession(String(req.query.provider || ''), resume)), providers: availableProviders() });
   } catch (e: any) {
     res.status(502).json({ error: e.message });
   }

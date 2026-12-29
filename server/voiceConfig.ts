@@ -273,9 +273,14 @@ The owner talks to you as AUDIO clips recorded on the phone (typed notes from th
 For every audio message: call heard with exactly what they said (${lang === 'hinglish' ? 'Hinglish in Latin letters' : lang === 'marathi' ? 'Marathi in Devanagari, brand names and numbers in English' : 'Hindi in Devanagari, brand names and numbers in English'}), and in that SAME reply call the tool for what they want. Match product, supplier and brand names by sound against the catalogue (paanch = 5, peti = case). If the audio is only noise, background talk or not meant for you, call heard with empty text and nothing else.`;
 }
 
-export function geminiLiveConfig() {
+/** handle = resume an earlier Live session (same conversation) after Google ends a connection (~10 min). */
+export function geminiLiveConfig(handle?: string) {
   return {
     responseModalities: ['AUDIO'],
+    // Google sends a resume handle during the talk; a new connection with it carries on the same conversation.
+    sessionResumption: handle ? { handle } : {},
+    // Without this a voice session ends after ~15 min; older turns get summarised away instead.
+    contextWindowCompression: { slidingWindow: {} },
     systemInstruction: instructions(),
     tools: geminiTools(),
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: profile.get().voice || process.env.GEMINI_VOICE || 'Aoede' } } },

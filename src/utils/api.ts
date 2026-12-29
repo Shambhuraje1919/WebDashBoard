@@ -42,8 +42,8 @@ export const auth = {
 };
 
 export const api = {
-  session: (provider?: 'openai' | 'gemini') =>
-    post(`/api/voice/session${provider ? `?provider=${provider}` : ''}`).then(r => j<{ provider: 'openai' | 'gemini'; token: string; model: string; providers: ('openai' | 'gemini')[]; config?: Record<string, unknown> }>(r)),
+  session: (provider?: 'openai' | 'gemini', resume?: string) =>
+    post(`/api/voice/session?${new URLSearchParams({ ...(provider ? { provider } : {}), ...(resume ? { resume } : {}) })}`).then(r => j<{ provider: 'openai' | 'gemini'; token: string; model: string; providers: ('openai' | 'gemini')[]; config?: Record<string, unknown> }>(r)),
   voiceLog: (events: unknown[]) => req('/api/voice/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }), keepalive: true }),
   catalog: () => req('/api/catalog').then(r => j<CatalogData>(r)),
   schemes: () => req('/api/schemes').then(r => j<Scheme[]>(r)),

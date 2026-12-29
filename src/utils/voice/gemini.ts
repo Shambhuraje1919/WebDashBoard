@@ -47,7 +47,18 @@ export class GeminiVoice implements Driver {
     useStore.getState().setVoice('listening');
   }
   onDrop: ((msg: string) => void) | null = null;
+  onGoAway: ((ms: number) => void) | null = null;
   resumeNote?: string;
+  /** Resumed connection: the conversation continues, so no greeting. */
+  quiet = false;
+  /** Latest handle from Google to resume this conversation on a new connection ('' = none yet). */
+  resumeHandle = '';
+  /** Google closed this connection. */
+  ended = false;
+  private toolsRunning = 0;
+
+  /** True while she is talking, a reply is arriving, or tools are running: not a moment to switch lines. */
+  get busy() { return this.turnOpen || this.sources.size > 0 || this.toolsRunning > 0; }
 
   constructor(private ctx: AudioContext, private onSave: () => (() => Promise<string>) | null) {}
 
@@ -81,7 +92,7 @@ export class GeminiVoice implements Driver {
         onopen: () => opened(),
         onmessage: m => this.onMessage(m),
         onerror: e => { console.warn('[gemini] error', e); vlog('error', { msg: String((e as ErrorEvent).message ?? e) }); },
-        onclose: e => { vlog('close', { code: e.code, reason: e.reason, byUs: this.closed }); vlogFlush(); if (!this.closed) this.onDrop?.(e.reason || 'Gemini connection closed'); },
+        onclose: e => { this.ended = true; vlog('close', { code: e.code, reason: e.reason, byUs: this.closed }); vlogFlush(); if (!this.closed) this.onDrop?.(e.reason || 'Gemini connection closed'); },
       },
     });
     await ready;
@@ -90,7 +101,7 @@ export class GeminiVoice implements Driver {
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    (this.resumeNote ? Promise.resolve(this.resumeNote) : greetingNote()).then(t => this.note(t, true));
+    if (!this.quiet) (this.resumeNote ? Promise.resolve(this.resumeNote) : greetingNote()).then(t => this.note(t, true));
   }
 
   stop() {
@@ -150,6 +161,12 @@ export class GeminiVoice implements Driver {
   private async onMessage(m: LiveServerMessage) {
     const st = useStore.getState();
     const sc = m.serverContent;
+    if (m.sessionResumptionUpdate?.resumable && m.sessionResumptionUpdate.newHandle) this.resumeHandle = m.sessionResumptionUpdate.newHandle;
+    if (m.goAway) {
+      const ms = Math.round(parseFloat(String(m.goAway.timeLeft ?? '0')) * 1000) || 0;
+      vlog('goaway', { ms, handle: !!this.resumeHandle });
+      this.onGoAway?.(ms);
+    }
 
     if (sc?.interrupted) {
       // Owner barged in: drop queued audio immediately.
@@ -186,11 +203,14 @@ export class GeminiVoice implements Driver {
 
     if (m.toolCall?.functionCalls?.length) {
       const functionResponses = [];
+      this.toolsRunning++;
+      try {
       for (const fc of m.toolCall.functionCalls) {
         const response = await runTool(fc.name || '', fc.args || {}, this.onSave());
         vlog('tool', { name: fc.name, args: (fc.args as any)?.fields ?? fc.args, say: response.say, missing: response.missing, error: response.error });
         functionResponses.push({ id: fc.id, name: fc.name, response });
       }
+      } finally { this.toolsRunning--; }
       this.session?.sendToolResponse({ functionResponses });
     }
   }

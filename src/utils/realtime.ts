@@ -4,6 +4,7 @@ import { useStore } from './store';
 import { OpenAIVoice } from './voice/openai';
 import { GeminiVoice } from './voice/gemini';
 import type { Driver, VoiceSession } from './voice/types';
+import { vlog } from './voice/log';
 
 class Realtime {
   private driver: Driver | null = null;
@@ -70,12 +71,56 @@ class Realtime {
   }
 
   private async open(s: VoiceSession, resumeNote?: string) {
-    const getSave = () => this.onSave;
-    const d: Driver = s.provider === 'gemini' ? new GeminiVoice(this.ctx!, getSave) : new OpenAIVoice(this.ctx!, getSave);
-    d.onDrop = msg => { void this.reconnect(msg); };
+    const d = this.make(s);
     d.resumeNote = resumeNote;
     this.driver = d;
     await d.connect(s, this.mic!);
+  }
+
+  private make(s: VoiceSession): Driver {
+    const getSave = () => this.onSave;
+    const d: Driver = s.provider === 'gemini' ? new GeminiVoice(this.ctx!, getSave) : new OpenAIVoice(this.ctx!, getSave);
+    d.onDrop = msg => { if (d === this.driver) void this.reconnect(msg); };
+    d.onGoAway = ms => { void this.renew(d, ms); };
+    return d;
+  }
+
+  private renewing: Driver | null = null;
+  /**
+   * Google ends a Live connection every ~10 min (it warns first with GoAway). Move to a new connection that
+   * resumes the SAME conversation (Google's resume handle): no greeting, no apology, nothing lost.
+   * Waits for a quiet moment (not while she talks or tools run), but switches before the cut. true = moved.
+   */
+  private async renew(old: Driver, ms: number, fromDrop = false): Promise<boolean> {
+    if (!(old instanceof GeminiVoice) || !old.resumeHandle || this.renewing === old || old !== this.driver || !this.mic || !this.ctx) return false;
+    this.renewing = old;
+    try {
+      const until = Date.now() + Math.max(0, ms - 3000);
+      while (old.busy && !old.ended && Date.now() < until && this.driver === old) await new Promise(r => setTimeout(r, 200));
+      if (this.driver !== old) return false;
+      const s = await api.session('gemini', old.resumeHandle) as VoiceSession;
+      if (this.driver !== old || !this.mic) return false; // stopped meanwhile
+      // Google allows one connection per conversation: close the old one first (~1 s gap, at a quiet moment).
+      const handle = old.resumeHandle;
+      old.onDrop = null;
+      old.stop();
+      vlog('resume', { handle: handle.slice(0, 8) });
+      const d = this.make(s) as GeminiVoice;
+      d.quiet = true;
+      this.driver = d;
+      await d.connect(s, this.mic);
+      return true;
+    } catch (e) {
+      console.warn('[voice] resume failed:', (e as Error).message);
+      if (fromDrop && this.driver === old) return false; // reconnect() goes on the usual way
+      if (this.driver === old && !old.ended && old.onDrop) return false; // GoAway: token failed, old line still fine
+      // Line gone (we closed it, or the new one failed): reconnect the usual way (fresh session, short apology).
+      if (this.mic) void this.reconnect('Gemini connection closed');
+      return true;
+    } finally {
+      this.renewing = null;
+      this.prefetch();
+    }
   }
 
   private drops: number[] = [];
@@ -86,10 +131,15 @@ class Realtime {
     this.drops = this.drops.filter(t => now - t < 120_000);
     if (this.drops.length >= 3 || !this.mic || !this.ctx) return this.fail(msg);
     this.drops.push(now);
+    // Dropped without warning: resume the same conversation quietly when Google gave a handle.
+    if (await this.renew(this.driver!, 0, true)) return;
+    if (!this.mic || !this.ctx) return;
     this.driver?.stop();
     this.driver = null;
     useStore.getState().setVoice('connecting');
-    const lastAi = [...useStore.getState().lines].reverse().find(l => l.who === 'ai')?.text ?? '';
+    // Her last real line: without earlier "line kat gayi" apologies, or each drop would stack another one.
+    const lastAi = ([...useStore.getState().lines].reverse().find(l => l.who === 'ai')?.text ?? '')
+      .replace(/^(\s*Maaf kijiye, line kat gayi thi\.)+\s*/, '');
     const resume = `The connection dropped for a moment and is back. Everything recorded so far is still on screen, unchanged. `
       + `Say exactly: "Maaf kijiye, line kat gayi thi.${lastAi ? ` ${lastAi}` : ' Boliye?'}" Then continue as before.`;
     try {

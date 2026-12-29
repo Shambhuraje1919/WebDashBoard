@@ -19,6 +19,8 @@ export interface Driver {
   onDrop: ((msg: string) => void) | null;
   /** Set before connect() after a dropped line: said instead of the greeting, so the talk carries on. */
   resumeNote?: string;
+  /** Gemini only: Google will end this connection soon (GoAway); time to move to a resumed one. */
+  onGoAway?: ((ms: number) => void) | null;
   /** Stop the assistant talking now; the call stays on. */
   interrupt(by?: 'tap' | 'voice'): void;
 }
