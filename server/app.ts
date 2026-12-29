@@ -26,7 +26,8 @@ const MOBILE_ORIGINS = new Set(['https://freedive-mobile.vercel.app',
 app.use((req, res, next) => {
   const o = req.headers.origin;
   if (o && (MOBILE_ORIGINS.has(o) || /^https?:\/\/(localhost|127\.0\.0\.1|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+):5174$/.test(o))) {
-    res.set({ 'Access-Control-Allow-Origin': o, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE' });
+    res.set({ 'Access-Control-Allow-Origin': o, Vary: 'Origin', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, PUT, DELETE',
+      'Access-Control-Max-Age': '7200' }); // browser skips the pre-check for 2 h: ~0.3 s saved on every voice turn
     if (req.method === 'OPTIONS') return void res.sendStatus(204);
   }
   next();
