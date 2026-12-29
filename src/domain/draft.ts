@@ -95,7 +95,8 @@ export function whichProduct(m: Product[]): string {
       return `Kaunsa${head ? ` ${head}` : ''}: ${rest.slice(0, 3).join(', ')}${rest.length > 3 ? ', ya koi aur' : ''}?`;
     }
     const sizes = [...new Set(m.map(p => [p.size_name, p.volume_ml && `${p.volume_ml} ml`, p.packing === 'Can' ? 'can' : ''].filter(Boolean).join(' ')))];
-    return `Kaunsa size: ${sizes.slice(0, 4).join(', ')}?`;
+    // Name the product: with several products in one sentence, a bare "Kaunsa size?" gets answered for the wrong one.
+    return `${m[0]?.brand ? `${m[0].brand} ka kaunsa` : 'Kaunsa'} size: ${sizes.slice(0, 4).join(', ')}?`;
   }
 }
 

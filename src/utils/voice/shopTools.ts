@@ -93,7 +93,27 @@ async function recordSale(a: { items?: { product?: ProductDesc; cases?: number; 
 }
 
 // ---------- stock ----------
-async function stock(a: { action?: string; product?: ProductDesc; cases?: number; bottles?: number; po_no?: number }): Promise<Result> {
+/** Goods arrived without a PO ("50 peti Blenders Pride aaya, stock mein daalo"): add them to stock. */
+async function receive(a: { product?: ProductDesc; cases?: number; bottles?: number; items?: { product?: ProductDesc; cases?: number; bottles?: number }[] }): Promise<Result> {
+  const items = a.items?.length ? a.items : a.product ? [{ product: a.product, cases: a.cases, bottles: a.bottles }] : [];
+  if (!items.length) return { ok: false, say: 'Kaunsa maal aaya, kitni peti?' };
+  const rows: { product_id: string; units: number; kind: 'buy'; date: string; note: string }[] = [];
+  const said: string[] = [];
+  for (const it of items) {
+    const p = product(it.product);
+    if (typeof p === 'string') return { ok: false, say: p };
+    const n = units(p, it);
+    if (!n) return { ok: false, say: `${p.name} kitna aaya: peti ya bottle?` };
+    rows.push({ product_id: p.id, units: n, kind: 'buy', date: iso(), note: 'bina PO' });
+    said.push(`${p.name} ${peti(n, p)}`);
+  }
+  const { rows: made } = await api.shop.addMoves(rows);
+  pushUndo('aaya maal hata', () => api.shop.delMoves(made.map(r => r.id)));
+  await refreshShop(); await openShop('Stock');
+  return { ok: true, say: `Stock mein daal diya: ${said.join(', ')}.` };
+}
+
+async function stock(a: { action?: string; product?: ProductDesc; cases?: number; bottles?: number; po_no?: number; items?: { product?: ProductDesc; cases?: number; bottles?: number }[] }): Promise<Result> {
   const shop = await book();
   const st = stockOf(shop.moves);
   switch (a.action) {
@@ -103,9 +123,15 @@ async function stock(a: { action?: string; product?: ProductDesc; cases?: number
       if (!low.length) return { ok: true, say: 'Sab stock theek hai.' };
       return { ok: true, say: `${low.length} cheez kam hain: ${low.slice(0, 4).map(x => `${x.p.name} ${x.n <= 0 ? 'khatam' : peti(x.n, x.p)}`).join(', ')}.` };
     }
+    case 'receive': return receive(a);
     case 'receive_po': {
       const pos = await api.pos();
       const po = a.po_no ? pos.find(p => p.no === Number(a.po_no)) : pos.find(p => !shop.received.includes(p.id));
+      // "Maal aaya" with products named (no PO number): straight into stock unless the waiting PO has exactly those products.
+      if (!a.po_no && (a.product || a.items?.length)) {
+        const named = (a.items?.length ? a.items.map(i => i.product) : [a.product]).map(x => product(x));
+        if (!po || named.some(x => typeof x === 'string' || !po.lines.some(l => l.product_id === x.id))) return receive(a);
+      }
       if (!po) return { ok: false, say: a.po_no ? `PO ${a.po_no} nahi mila.` : 'Koi PO baaki nahi.' };
       try {
         const { rows } = await api.shop.receivePO(po.id);

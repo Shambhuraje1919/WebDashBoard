@@ -54,9 +54,9 @@ export const api = {
   patchScheme: (id: string, patch: { status?: 'draft' | 'active'; start_date?: string; end_date?: string; given_by?: string; given_by_kind?: 'company' | 'supplier' }) =>
     req(`/api/schemes/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) }).then(r => j<Scheme>(r)),
   removeScheme: (id: string) => req(`/api/schemes/${id}`, { method: 'DELETE' }).then(r => j(r)),
-  extract: (file: File) => {
+  extract: async (file: File) => {
     const fd = new FormData();
-    fd.append('file', file);
+    fd.append('file', await shrinkImage(file));
     return req('/api/schemes/extract', { method: 'POST', body: fd }).then(r => j<{ fields: SchemeDraft; document: SchemeDoc }>(r));
   },
   pos: () => req('/api/pos').then(r => j<PO[]>(r)),
@@ -127,4 +127,19 @@ void import('./store').then(({ useStore }) => useStore.subscribe((s, prev) => {
 export async function refreshShop() {
   const { useStore } = await import('./store');
   useStore.setState({ shop: await api.shop.get() });
+}
+
+/** Phone photos can be 10-20 MB: shrink to max 2400 px JPEG (plenty to read a letter) before upload. PDFs and small files go as they are. */
+async function shrinkImage(file: File): Promise<File> {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size < 1.5 * 1024 * 1024) return file;
+  try {
+    const img = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const k = Math.min(1, 2400 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    img.close();
+    const blob = await new Promise<Blob | null>(r => c.toBlob(r, 'image/jpeg', 0.85));
+    return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
+  } catch { return file; } // HEIC etc.: the browser can't decode it, send as is
 }

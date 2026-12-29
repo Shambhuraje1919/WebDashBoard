@@ -176,4 +176,11 @@ seedCatalog();
 waResume();
 
 const PORT = Number(process.env.PORT || 3001);
+// Upload errors (file over 15 MB etc.): a clear answer instead of a stack trace.
+app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof multer.MulterError)
+    return res.status(413).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File bahut badi hai (15 MB se zyada). Chhoti photo ya PDF bhejiye.' : err.message });
+  next(err);
+});
+
 app.listen(PORT, '0.0.0.0', () => console.log(`Server on port ${PORT}`));
