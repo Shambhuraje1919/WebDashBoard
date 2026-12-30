@@ -34,8 +34,6 @@ const NAV = [
   { id: 'settings' as Screen, label: 'Settings', title: 'Settings', icon: Gear },
 ];
 
-const MOBILE_URL = 'https://freedive-mobile.vercel.app';
-
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = checking
   const screen = useStore(s => s.screen);
@@ -72,7 +70,9 @@ export default function App() {
     return stopLive;
   }, [user]);
 
-  useEffect(() => { useStore.setState({ role: user?.role ?? 'Owner' }); }, [user]);
+  useEffect(() => { useStore.setState({ role: user?.role ?? '' }); rt.forgetToken(); if (user?.role === 'Owner') rt.prefetch(); }, [user]);
+  // Staff never land on owner pages (Settings, Record), even from an old saved screen.
+  useEffect(() => { if (user?.role === 'Staff' && (screen === 'settings' || screen === 'create')) go('shop'); }, [user, screen, go]);
 
   const onboarded = useCallback(() => setUser(u => (u ? { ...u, onboarded: true } : u)), []);
 
@@ -85,21 +85,13 @@ export default function App() {
 
   if (user === undefined) return <div className="boot muted">Loading…</div>;
   if (!user) return <Login onIn={setUser} />;
-  if (user.role === 'Staff') return (
-    <div className="staff-only"><div className="card">
-      <h2>{t('Namaste')} {user.name}</h2>
-      <p className="muted">{t('Aap staff hain. Bikri, stock aur udhaar ke liye mobile app use kijiye.')}</p>
-      <a className="btn primary" href={MOBILE_URL}>{t('Mobile app kholo')}</a>
-      <button className="btn ghost" onClick={signOut}>Sign out</button>
-    </div></div>
-  );
   if (user.onboarded === false) return <Onboarding name={user.name} onDone={onboarded} />;
 
   return (
-    <div className="shell">
+    <div className="shell" data-staff={user.role === 'Staff' ? '' : undefined}>
       <nav className="rail" aria-label="Main">
         <div className="logo" title="FreeDive AI">F</div>
-        {NAV.map(n => (
+        {NAV.filter(n => user.role !== 'Staff' || (n.id !== 'settings' && n.id !== 'create')).map(n => (
           <button key={n.id} data-label={n.label} className={`rail-item ${screen === n.id ? 'on' : ''}`} onClick={() => go(n.id)} aria-current={screen === n.id}>
             <n.icon size={20} />
             <span>{t(n.label)}</span>
@@ -116,9 +108,10 @@ export default function App() {
               </span>
             )}
             <ThemeToggle />
-            <WhatsAppButton />
+            {user.role !== 'Staff' && <WhatsAppButton />}
             <span className="role-badge">{user.role}</span>
-            <button className="avatar" title={profile.owner_name || user.name} aria-label="Profile" onClick={() => { useStore.setState({ settingsTab: 'Profile' }); go('settings'); }}>{profile.photo ? <img src={profile.photo} alt="" /> : (profile.owner_name || user.name).slice(0, 1).toUpperCase()}</button>
+            <button className="avatar" title={user.role === 'Staff' ? `${user.name} (Staff)` : profile.owner_name || user.name} aria-label="Profile" onClick={() => { if (user.role === 'Staff') return; useStore.setState({ settingsTab: 'Profile' }); go('settings'); }}>{user.role === 'Staff' ? user.name.slice(0, 1).toUpperCase() : profile.photo ? <img src={profile.photo} alt="" /> : (profile.owner_name || user.name).slice(0, 1).toUpperCase()}</button>
+            {user.role === 'Staff' && <span className="staff-tag">{user.name} · Staff</span>}
             <button className="icon-btn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>
           </div>
         </header>

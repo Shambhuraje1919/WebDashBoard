@@ -54,6 +54,7 @@ export const api = {
   session: (provider?: 'openai' | 'gemini', resume?: string) =>
     post(`/api/voice/session?${new URLSearchParams({ ...(provider ? { provider } : {}), ...(resume ? { resume } : {}), ...(voiceMode.onboard ? { mode: 'onboard' } : {}) })}`).then(r => j<{ provider: 'openai' | 'gemini'; token: string; model: string; providers: ('openai' | 'gemini')[]; config?: Record<string, unknown> }>(r)),
   voiceLog: (events: unknown[]) => req('/api/voice/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }), keepalive: true }),
+  voiceTurn: (contents: unknown[]) => post('/api/voice/turn', { contents, ...(voiceMode.onboard ? { mode: 'onboard' } : {}) }).then(r => j<{ parts: any[]; ms: number; usage?: { prompt: number; cached: number; out: number } }>(r)),
   catalog: () => req('/api/catalog').then(r => j<CatalogData>(r)),
   schemes: () => req('/api/schemes').then(r => j<Scheme[]>(r)),
   saveScheme: (draft: SchemeDraft, status: 'draft' | 'active', documents: SchemeDoc[]) =>

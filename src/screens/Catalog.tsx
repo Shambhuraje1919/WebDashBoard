@@ -29,15 +29,17 @@ function move(e: KeyboardEvent<HTMLElement>) {
 }
 
 function Cell({ value, onSave, r, c, num, placeholder }: { value: string; onSave: (v: string) => void; r: number; c: string; num?: boolean; placeholder?: string }) {
+  const staff = useStore(s => s.role) === 'Staff'; // staff read the catalogue, only the owner edits it
   return (
-    <input key={value} className="sheet-in" defaultValue={value} data-r={r} data-c={c} placeholder={placeholder}
+    <input key={value} className="sheet-in" readOnly={staff} defaultValue={value} data-r={r} data-c={c} placeholder={placeholder}
       inputMode={num ? 'decimal' : undefined} onKeyDown={move}
       onBlur={e => { const v = e.target.value.trim(); if (v !== value) onSave(v); }} />
   );
 }
 function Pick({ value, options, onSave, r, c }: { value: string; options: string[]; onSave: (v: string) => void; r: number; c: string }) {
+  const staff = useStore(s => s.role) === 'Staff';
   return (
-    <select className="sheet-in" value={value} data-r={r} data-c={c} onKeyDown={move} onChange={e => onSave(e.target.value)}>
+    <select className="sheet-in" disabled={staff} value={value} data-r={r} data-c={c} onKeyDown={move} onChange={e => onSave(e.target.value)}>
       {!value && <option value="" />}
       {options.map(o => <option key={o}>{o}</option>)}
     </select>
@@ -144,14 +146,14 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                       <td><Pick r={r} c="pack" value={p.packing} options={['Bottle', 'Can']} onSave={v => saveProduct(p, { packing: v as Product['packing'] })} /></td>
                       <td><Cell r={r} c="cases" value={p.case_sizes.join(', ')} onSave={v => cases(v).length ? saveProduct(p, { case_sizes: cases(v) }) : toast('Case size like 12 or 6, 12')} /></td>
                       <td><Cell r={r} c="co" value={p.company} onSave={v => saveProduct(p, { company: v })} /></td>
-                      <td className="act"><button className="icon-btn" aria-label={`Delete ${p.name}`} onClick={() => confirm(`Delete ${p.name}?`) && run(api.removeProducts([p.id]).then(({ removed }) => pushUndo(`${p.name} delete`, () => api.restoreProducts(removed))))}><Trash2 size={15} /></button></td>
+                      <td className="act"><button className="icon-btn owner-only" aria-label={`Delete ${p.name}`} onClick={() => confirm(`Delete ${p.name}?`) && run(api.removeProducts([p.id]).then(({ removed }) => pushUndo(`${p.name} delete`, () => api.restoreProducts(removed))))}><Trash2 size={15} /></button></td>
                     </tr>
                   );
                 })}
                 {Array.from({ length: NEW_ROWS }, (_, k) => {
                   const r = prodPage.rows.length + k;
                   return (
-                    <tr key={`new-${k}-${catalog.products.length}`} className="blank">
+                    <tr key={`new-${k}-${catalog.products.length}`} className="blank owner-only">
                       <td className="sr">{prodPage.page * ROWS + r + 1}</td>
                       <td><Cell r={r} c="brand" value="" placeholder={k === 0 ? 'New brand…' : ''} onSave={v => addProduct('brand', v)} /></td>
                       <td><Cell r={r} c="name" value="" onSave={v => addProduct('name', v)} /></td>
@@ -192,13 +194,13 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                     <td className="sr">{i + 1}</td>
                     <td className="ro">{x.name}</td>
                     {kind === 'suppliers' && <td><Cell r={i} c="phone" value={(x as { phone?: string }).phone ?? ''} placeholder="98xxxxxxxx" onSave={v => run(api.patchNamed(kind, x.id, { phone: v }))} /></td>}
-                    <td className="act"><button className="icon-btn" aria-label={`Remove ${x.name}`} onClick={() => confirm(`Remove ${x.name}?`) && run(api.removeNamed(kind, x.id).then(() => pushUndo(`${x.name} hata diya`, () => api.restore(kind, x))))}><Trash2 size={15} /></button></td>
+                    <td className="act"><button className="icon-btn owner-only" aria-label={`Remove ${x.name}`} onClick={() => confirm(`Remove ${x.name}?`) && run(api.removeNamed(kind, x.id).then(() => pushUndo(`${x.name} hata diya`, () => api.restore(kind, x))))}><Trash2 size={15} /></button></td>
                   </tr>
                 ))}
                 {Array.from({ length: NEW_ROWS }, (_, k) => {
                   const r = catalog[kind].length + k;
                   return (
-                    <tr key={`new-${k}-${catalog[kind].length}`} className="blank">
+                    <tr key={`new-${k}-${catalog[kind].length}`} className="blank owner-only">
                       <td className="sr">{r + 1}</td>
                       <td><Cell r={r} c="name" value="" placeholder={k === 0 ? `New ${tab === 'Branches' ? 'branch' : 'supplier'}…` : ''} onSave={v => v && run(api.addNamed(kind, v))} /></td>
                       {kind === 'suppliers' && <td />}

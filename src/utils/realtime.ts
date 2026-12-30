@@ -6,6 +6,7 @@ import { GeminiVoice } from './voice/gemini';
 import type { Driver, VoiceSession } from './voice/types';
 import { vlog } from './voice/log';
 import { takeAudioContext } from './audioUnlock';
+import { TextVoice } from './voice/text';
 
 class Realtime {
   private driver: Driver | null = null;
@@ -14,6 +15,8 @@ class Realtime {
   private token: Promise<VoiceSession> | null = null;
   private tokenAt = 0;
   private starting = false;
+  // Staff logins: clip → text AI → tools, captions only (cheap). Gemini Live (she speaks) is the owner's.
+  private text: TextVoice | null = null;
   onSave: (() => Promise<string>) | null = null;
 
   /** Fetch a token ahead of time so tapping the orb connects instantly. */
@@ -21,6 +24,7 @@ class Realtime {
   forgetToken() { this.token = null; }
 
   prefetch() {
+    if (useStore.getState().role !== 'Owner') return; // Live tokens only for the owner, once the login is known (staff: refused)
     if (!this.token || Date.now() - this.tokenAt > 8 * 60_000) {
       this.tokenAt = Date.now();
       const p = api.session() as Promise<VoiceSession>;
@@ -29,11 +33,12 @@ class Realtime {
     }
   }
 
-  get connected() { return !!this.driver || this.starting; }
-  get provider() { return this.driver instanceof GeminiVoice ? 'gemini' : this.driver ? 'openai' : null; }
+  get connected() { return !!this.driver || !!this.text || this.starting; }
+  get provider() { return this.text ? 'text' : this.driver instanceof GeminiVoice ? 'gemini' : this.driver ? 'openai' : null; }
 
   async start() {
-    if (this.driver || this.starting) return;
+    if (this.driver || this.text || this.starting) return;
+    if (staff()) return this.startText();
     this.starting = true;
     voiceBus?.postMessage('start'); // only one live voice: any other tab / old copy stops
     const st = useStore.getState();
@@ -155,7 +160,26 @@ class Realtime {
     }
   }
 
+  private async startText() {
+    this.starting = true;
+    voiceBus?.postMessage('start');
+    const st = useStore.getState();
+    st.setError(null);
+    st.setVoice('connecting');
+    try {
+      const d = new TextVoice(() => this.onSave, msg => this.fail(msg));
+      this.text = d;
+      await d.connect();
+    } catch (e) {
+      this.fail(friendly(e as Error));
+    } finally {
+      this.starting = false;
+    }
+  }
+
   stop() {
+    this.text?.stop();
+    this.text = null;
     this.driver?.stop();
     this.driver = null;
     this.mic?.getTracks().forEach(t => t.stop());
@@ -165,14 +189,14 @@ class Realtime {
     useStore.getState().setVoice('off');
   }
 
-  level() { return this.driver?.level() ?? 0; }
-  bands(n: number) { return this.driver?.bands?.(n) ?? null; }
+  level() { return this.text?.level() ?? this.driver?.level() ?? 0; }
+  bands(n: number) { return this.text?.bands(n) ?? this.driver?.bands?.(n) ?? null; }
 
   /** Owner taps while she talks: stop her voice, keep listening. */
-  interrupt() { this.driver?.interrupt('tap'); }
+  interrupt() { if (this.text) this.text.interrupt(); else this.driver?.interrupt('tap'); }
 
   /** Tell the model about something that happened outside voice (doc upload, manual edit). */
-  note(text: string, respond = true) { this.driver?.note(text, respond); }
+  note(text: string, respond = true) { if (this.text) this.text.note(text, respond); else this.driver?.note(text, respond); }
 
   private fail(msg: string) {
     this.stop();
@@ -181,6 +205,8 @@ class Realtime {
     st.setError(msg);
   }
 }
+
+const staff = () => useStore.getState().role === 'Staff';
 
 function friendly(e: Error) {
   if (e.name === 'NotAllowedError') return 'Microphone permission denied. Allow the mic and tap again.';

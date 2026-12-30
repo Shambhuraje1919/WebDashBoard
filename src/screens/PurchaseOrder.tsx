@@ -26,6 +26,7 @@ function paidFree(l: POLine, p: Product | undefined, chosen: Eval | undefined) {
 
 export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
   const catalog = useStore(s => s.catalog);
+  const role = useStore(s => s.role);
   const schemes = useStore(s => s.schemes);
   const po = useStore(s => s.po);
   const setPO = useStore(s => s.setPO);
@@ -104,6 +105,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
   }
 
   if (!catalog) return <p className="muted">Loading…</p>;
+  const staff = role === 'Staff'; // staff: saved POs and PDFs only
   const total = ready.reduce((a, l) => {
     const c = results.get(l.key)?.normal_cost;
     return c ? a + toPaise(c) : a;
@@ -111,6 +113,8 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
 
   return (
     <div className="po">
+      {staff && <p className="muted">PO banana aur bhejna maalik ka kaam hai. Yahan saved PO dekh aur PDF le sakte hain.</p>}
+      {!staff && (<>
       <section className="card po-head">
         <label className="lbl">Shop
           <select className="inp" value={shop} onChange={e => setShop(e.target.value)}>{catalog.shops.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
@@ -245,6 +249,7 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
       </div>
       {!!errors.length && <ul className="blockers" role="alert">{errors.map(e => <li key={e}>{e}</li>)}</ul>}
 
+      </>)}
       {!!saved.length && (
         <section className="card">
           <header className="card-head"><h2>Saved POs</h2></header>
@@ -267,8 +272,8 @@ export function PurchaseOrder({ toast }: { toast: (m: string) => void }) {
                         shop: catalog.shops.find(s => s.id === po.shop_id)?.name ?? po.shop_id,
                         supplier: catalog.suppliers.find(s => s.id === po.supplier_id)?.name ?? po.supplier_id,
                       }).catch(() => toast('Could not make the PDF'))}><FileDown size={16} /></button>
-                      <button className="icon-btn" aria-label="Open" title="Open" onClick={() => open(po)}><FolderOpen size={16} /></button>
-                      <button className="icon-btn wa" aria-label="Send on WhatsApp" title="WhatsApp" onClick={() => openShare(po)}><MessageCircle size={16} /></button>
+                      <button className="icon-btn owner-only" aria-label="Open" title="Open" onClick={() => open(po)}><FolderOpen size={16} /></button>
+                      <button className="icon-btn wa owner-only" aria-label="Send on WhatsApp" title="WhatsApp" onClick={() => openShare(po)}><MessageCircle size={16} /></button>
                     </td>
                   </tr>
                 );

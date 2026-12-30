@@ -6,7 +6,7 @@ import type { ShopData } from '../domain/shop';
 import { DEFAULT_PROFILE, type Profile } from '../domain/profile';
 
 export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
-export interface Line { who: 'you' | 'ai'; text: string }
+export interface Line { who: 'you' | 'ai'; text: string; partial?: boolean } // partial: words still being spoken (staff text voice)
 export type CatalogData = Catalog & { settings: Settings; targets: Record<string, number> };
 export type Screen = 'create' | 'schemes' | 'po' | 'catalog' | 'shop' | 'settings';
 export type SettingsTab = 'Profile' | 'WhatsApp' | 'Orb' | 'Bhasha' | 'Uploads' | 'Staff';
@@ -33,7 +33,7 @@ interface S {
   share: ShareReq | null;
   camera: 'off' | 'on' | 'reading';
   waOpen: boolean; // WhatsApp connect window
-  role: string; // signed-in user's role: Owner or Staff
+  role: string; // signed-in user's role: Owner or Staff ('' until known)
   catalogTab: 'Products' | 'Prices' | 'Branches' | 'Suppliers';
   shop: ShopData | null; // stock, udhaar, scheme money (Dukaan page)
   profile: Profile; // owner name, language, orb look (Settings)
@@ -84,7 +84,7 @@ export const useStore = create<S>(set => ({
   viewDoc: null,
   call: null,
   catalogTab: 'Products',
-  role: 'Owner',
+  role: '',
   shop: null,
   profile: DEFAULT_PROFILE,
   settingsTab: 'Profile',

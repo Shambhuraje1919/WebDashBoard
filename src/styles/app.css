@@ -831,3 +831,16 @@ button.avatar { border: 0; cursor: pointer; }
 .staff-form { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: var(--s-3); }
 .staff-only { min-height: 100dvh; display: grid; place-items: center; padding: var(--s-6); text-align: center; }
 .staff-only .card { max-width: 420px; display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-6); }
+
+/* Staff text voice: big caption under the orb (copied from the mobile app) */
+.caption { text-align: center; padding: 0 var(--s-2); min-height: 72px; }
+.cap-you { margin: 0 0 8px; font-size: var(--fs-14); color: var(--text-muted); }
+.cap-ai { margin: 0; font-size: 24px; line-height: 1.35; font-weight: 600; color: var(--text); }
+.cap-ai span { opacity: .3; transition: opacity .25s; }
+.cap-ai span.on { opacity: 1; }
+
+.staff-tag { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--brand) 14%, transparent); color: var(--text); white-space: nowrap; }
+
+/* Staff logins: owner-only controls are hidden (the server refuses them anyway) */
+.shell[data-staff] .owner-only { display: none !important; }
+.shell[data-staff] .sheet-in[readonly], .shell[data-staff] .sheet-in:disabled { cursor: default; opacity: 1; }

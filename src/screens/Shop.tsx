@@ -233,7 +233,7 @@ function Udhaar({ toast }: { toast: (m: string) => void }) {
           <table className="table"><thead><tr><th>Naam</th><th>Baaki</th><th>Aakhri</th><th /></tr></thead>
             <tbody>{list.map(k => (
               <tr key={k.name}><td>{k.name}</td><td className={k.due > 0 ? 'due' : ''}>{inr(k.due)}</td><td>{fmt(k.last)}</td>
-                <td className="row-actions">{k.due > 0 && <button className="btn small" onClick={() => remind(k)}><MessageCircle size={14} /> Yaad dilao</button>}
+                <td className="row-actions">{k.due > 0 && <button className="btn small owner-only" onClick={() => remind(k)}><MessageCircle size={14} /> Yaad dilao</button>}
                   <button className="btn small" onClick={() => khataPdf(k.name).catch(e => toast(e.message))}><FileDown size={14} /> Statement</button></td></tr>))}</tbody>
           </table>) : <p className="muted">Koi udhaar nahi likha.</p>}
       </section>
@@ -270,7 +270,7 @@ function SchemeMoney({ toast }: { toast: (m: string) => void }) {
               {open === r.supplier_id && <tr><td colSpan={6}>
                 <ul className="notes">{r.items.map((o, i) => <li key={i}>PO {o.po_no} ({fmt(o.po_date)}): {o.scheme}: {o.amount_paise ? inr(o.amount_paise) : ''}{o.free ? ` ${o.free.qty} free ${byId.get(o.free.product_id)?.name ?? ''}` : ''}</li>)}</ul>
                 <div className="shop-form"><input className="inp narrow-inp" inputMode="numeric" placeholder="₹ mila" value={amt} onChange={e => setAmt(e.target.value)} aria-label="Amount received" />
-                  <button className="btn primary" onClick={() => got(r.supplier_id)}>Mila likho</button></div>
+                  <button className="btn primary owner-only" onClick={() => got(r.supplier_id)}>Mila likho</button></div>
               </td></tr>}
             </Fragment>))}</tbody>
           </table>) : <p className="muted">Abhi kisi PO pe scheme ka fayda nahi bana.</p>}
@@ -320,17 +320,17 @@ function Details({ toast }: { toast: (m: string) => void }) {
         <div className="shop-form">
           <input className="inp" placeholder="License number" value={no} onChange={e => setNo(e.target.value)} aria-label="License number" />
           <label className="lbl">Khatam hone ki date <input className="inp narrow-inp" type="date" value={exp} onChange={e => setExp(e.target.value)} /></label>
-          <button className="btn primary" onClick={() => save({ license_no: no, license_expiry: exp })}>Save</button>
+          <button className="btn primary owner-only" onClick={() => save({ license_no: no, license_expiry: exp })}>Save</button>
         </div>
       </section>
       <section className="card">
         <div className="card-head"><h2>Dry days</h2><span className="muted small">Bolo: "15 August dry day hai"</span></div>
         <div className="shop-form">
           <input className="inp narrow-inp" type="date" value={dry} onChange={e => setDry(e.target.value)} aria-label="Dry day" />
-          <button className="btn primary" disabled={!dry} onClick={() => { save({ dry_days: [...shop.info.dry_days, dry] }); setDry(''); }}>Jodo</button>
+          <button className="btn primary owner-only" disabled={!dry} onClick={() => { save({ dry_days: [...shop.info.dry_days, dry] }); setDry(''); }}>Jodo</button>
         </div>
         {upcoming.length ? <ul className="notes">{upcoming.map(d => <li key={d}>{fmt(d)} ({dayWord(d)})
-          <button className="icon-btn" aria-label={`Remove ${d}`} onClick={() => save({ dry_days: shop.info.dry_days.filter(x => x !== d) })}><Trash2 size={14} /></button></li>)}</ul>
+          <button className="icon-btn owner-only" aria-label={`Remove ${d}`} onClick={() => save({ dry_days: shop.info.dry_days.filter(x => x !== d) })}><Trash2 size={14} /></button></li>)}</ul>
           : <p className="muted">Koi dry day nahi likha.</p>}
       </section>
     </div>

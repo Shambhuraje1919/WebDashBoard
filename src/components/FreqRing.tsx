@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
+import { captionTalking } from '../utils/voice/caption';
 
 /**
  * Radial frequency bars + ripples around a glob. Live audio when talking, a soft idle wave otherwise.
@@ -22,7 +23,9 @@ export function FreqRing({ bars = 32, className = 'vd-ring' }: { bars?: number; 
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
       const s = useStore.getState(), v = s.voice;
       const live = v === 'listening' || v === 'speaking';
-      const bands = live ? rt.bands(N) : null;
+      // Staff text voice has no sound: while her caption types, fake a talking wave.
+      const talk = !live && captionTalking(t);
+      const bands = live ? rt.bands(N) : talk ? vals.map((_, i) => Math.max(0, 0.35 + 0.3 * Math.sin(t / 90 + i * 1.3) * Math.sin(t / 230 + i * 0.4) + 0.15 * Math.sin(t / 55 + i * 2.1))) : null;
       // Hover (mouse over the orb): bars rise as if it is ready to listen.
       const hover = !live && !!cv.parentElement?.closest('.orb-btn:hover, .vd-orb:hover');
       hov += ((hover ? 1 : 0) - hov) * 0.12;
@@ -31,7 +34,7 @@ export function FreqRing({ bars = 32, className = 'vd-ring' }: { bars?: number; 
         const target = bands ? Math.max(idle * 0.6, bands[i] ** 1.4) : idle;
         vals[i] += (target - vals[i]) * (target > vals[i] ? 0.5 : 0.12);
       }
-      const lvl = live ? rt.level() : 0;
+      const lvl = live ? rt.level() : talk ? 0.3 + 0.12 * Math.sin(t / 120) : 0;
       lvlS += (lvl - lvlS) * (lvl > lvlS ? 0.35 : 0.1);
       cv.parentElement?.style.setProperty('--lvl', lvlS.toFixed(3));
       g.clearRect(0, 0, size, size);

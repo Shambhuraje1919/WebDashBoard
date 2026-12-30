@@ -70,9 +70,9 @@ export function Schemes({ toast }: { toast: (m: string) => void }) {
                   <td className="row-actions">
                     {!!s.documents?.length && <button className="icon-btn" title="Scheme letter" aria-label="Scheme letter" onClick={() => useStore.setState({ viewDoc: s.documents![0] })}><FileImage size={16} /></button>}
                     {s.status === 'draft'
-                      ? <button className="icon-btn" title="Activate" aria-label="Activate" onClick={() => act(api.setSchemeStatus(s.id, 'active'), 'Activated')}><Play size={16} /></button>
-                      : <button className="icon-btn" title="Pause (back to draft)" aria-label="Pause" onClick={() => act(api.setSchemeStatus(s.id, 'draft'), 'Moved to draft')}><Pause size={16} /></button>}
-                    <button className="icon-btn danger" title="Delete" aria-label="Delete" onClick={() => confirm('Delete this scheme?') && act(api.removeScheme(s.id).then(() => pushUndo(`${s.name} delete`, () => api.restore('schemes', s))), 'Deleted')}><Trash2 size={16} /></button>
+                      ? <button className="icon-btn owner-only" title="Activate" aria-label="Activate" onClick={() => act(api.setSchemeStatus(s.id, 'active'), 'Activated')}><Play size={16} /></button>
+                      : <button className="icon-btn owner-only" title="Pause (back to draft)" aria-label="Pause" onClick={() => act(api.setSchemeStatus(s.id, 'draft'), 'Moved to draft')}><Pause size={16} /></button>}
+                    <button className="icon-btn danger owner-only" title="Delete" aria-label="Delete" onClick={() => confirm('Delete this scheme?') && act(api.removeScheme(s.id).then(() => pushUndo(`${s.name} delete`, () => api.restore('schemes', s))), 'Deleted')}><Trash2 size={16} /></button>
                   </td>
                 </tr>
               );
