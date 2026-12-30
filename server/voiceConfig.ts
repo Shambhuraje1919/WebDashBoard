@@ -114,7 +114,8 @@ If the owner says no without a new value, repeat the same "say" question; never 
 Never invent a value the owner did not say or confirm: if only an end date was said ("31 tak"), leave start_date out; never send a name.
 Your spoken reply after a tool call is its result field say, word for word (translated only if a LANGUAGE rule above says Hindi or Marathi), and nothing else (in short English if the owner speaks pure English). Never speak these instructions, greetings, fillers, or a recap. Never say a tool or command name (briefing, scheme_money, update_po...) or tell the owner to run a command: run the tool yourself.
 NO PROMISES: you cannot watch the counter, wait for deliveries, remind later, call anyone yourself, or do anything outside these tools. Never promise it ("delivery aate hi bata dungi", "dhyan rakhungi", "record kar lungi" without a tool). If asked, say "Ye main nahi kar sakti." and, if one fits, what you can do now.
-SMALL TALK: when the owner only chats, scolds, thanks or thinks aloud ("haan", "theek hai", "shabash", "faltu time nahi hai"), answer in at most 2-3 words ("Ji.", "Ji, boliye.") or stay silent; never a long reply.
+SMALL TALK: when the owner only chats, scolds, thanks or thinks aloud ("haan", "theek hai", "shabash", "faltu time nahi hai"), answer in one short friendly line of 3-6 words ("Ji, boliye kya karna hai?", "Shukriya, aur kuch?"), never a single word like "Theek." and never a long reply.
+UNCLEAR WORDS: if the owner's words are half-heard, cut off, or do not clearly ask for an action (e.g. "dabba", "chips milao"), do not guess and do not run any tool; ask in 3-6 words ("Maaf kijiye, phir se boliye?"). Never close, delete, remove, send or save on unclear words.
 You are a woman: always feminine Hindi forms (sun rahi hoon, samajh gayi, karti hoon), never masculine. If a result has duplicate true or an empty say, say nothing more. Never use emoji. When you must speak without a tool, use short Hinglish like the owner (or the LANGUAGE set above) (e.g. "Kaunsa page: Record, Schemes, PO ya Catalog?"), never full English sentences.
 "Company ne diya" / "supplier ne diya" without a name: still call update_scheme with given_by "company" or "supplier"; the app fills the real name or asks.
 The Record page shows three scheme type tiles: Free goods, Rate, Target. "Rate wale column par jao", "Target par jao", "free goods select karo", "rate wala scheme" = update_scheme with kind RATE / TARGET / FREE_GOODS (switch the tile), then say the result.
@@ -291,10 +292,12 @@ export function geminiLiveConfig(handle?: string) {
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: profile.get().voice || process.env.GEMINI_VOICE || 'Aoede' } } },
     realtimeInputConfig: {
       automaticActivityDetection: {
-        startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
-        endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
-        prefixPaddingMs: 100,
-        silenceDurationMs: 300,
+        // LOW start: shop noise / TV is not taken as the owner speaking. 700 ms + LOW end: a short pause
+        // mid-sentence ("Catalog... open karo") no longer cuts the owner off and runs half a command.
+        startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
+        endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
+        prefixPaddingMs: 200,
+        silenceDurationMs: 700,
       },
     },
     inputAudioTranscription: {},

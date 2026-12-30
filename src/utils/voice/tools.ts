@@ -521,13 +521,15 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
   const sig = name + stable(args ?? {}); // same content in any key order counts as the same call
   if (sig === lastCall.sig && Date.now() - lastCall.at < 4000) {
     lastCall.at = Date.now(); // repeats keep the window open, so a burst of retries never runs twice
-    return { ok: true, duplicate: true, say: '', note: 'Already done. Do not call this again. Say nothing.' };
+    // Tell her what the first call already did, or she keeps "retrying" (13 scrolls in a row).
+    return { ok: true, duplicate: true, say: '', note: `Already done once${lastCall.say ? ` ("${lastCall.say}")` : ''}. Do not call any tool again for this request. Wait for the owner.` };
   }
-  lastCall = { sig, at: Date.now() };
+  lastCall = { sig, at: Date.now(), say: '' };
   const before = snapshot(useStore.getState().screen);
   const act = ACTIVITY[name === 'update_catalog' && args?.action === 'set_price' ? 'set_price' : name];
   if (act) useStore.setState({ activity: act });
   const r = await runToolInner(name, args, onSave);
+  lastCall.say = r.say ?? '';
   if (r.ok) sfx.done();
   if (typeof requestAnimationFrame !== 'undefined')
     requestAnimationFrame(() => requestAnimationFrame(async () => {
@@ -536,7 +538,7 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
     }));
   return r;
 }
-let lastCall = { sig: '', at: 0 };
+let lastCall = { sig: '', at: 0, say: '' };
 /** JSON with object keys sorted, so {a,b} and {b,a} give the same text. */
 export const stable = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(stable).join(',')}]`

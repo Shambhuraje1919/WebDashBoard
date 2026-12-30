@@ -144,7 +144,7 @@ async function appControl(a: { action?: string }): Promise<Result> {
       const top = a.action === 'scroll_top' ? 0 : a.action === 'scroll_bottom' ? el.scrollHeight : el.scrollTop + (a.action === 'scroll_down' ? step : -step);
       await pointScroll(el, top < el.scrollTop ? -1 : 1, () => el.scrollTo({ top, behavior: 'smooth' }));
       // A short reply ends the turn; an empty one made the model keep scrolling on its own.
-      return { ok: true, say: a.action === 'scroll_top' ? 'Upar aa gaya.' : a.action === 'scroll_bottom' ? 'Neeche aa gaya.' : 'Theek.', done: 'scrolled once; wait for the owner' };
+      return { ok: true, say: a.action === 'scroll_top' ? 'Upar aa gaya.' : a.action === 'scroll_bottom' ? 'Neeche aa gaya.' : a.action === 'scroll_down' ? 'Neeche kar diya.' : 'Upar kar diya.', done: 'scrolled once; wait for the owner' };
     }
     case 'sound_on': case 'sound_off': {
       await pointAt(find('.orb-sound'));
