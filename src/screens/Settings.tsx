@@ -21,7 +21,7 @@ export function Settings({ toast }: { toast: (m: string) => void }) {
   return (
     <div className="settings">
       <nav className="sheet-tabs" role="tablist">
-        {TABS.map(x => <button key={x} role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => useStore.setState({ settingsTab: x })}>{t(x)}</button>)}
+        {TABS.map(x => <button key={x} data-label={x} role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => useStore.setState({ settingsTab: x })}>{t(x)}</button>)}
       </nav>
       {tab === 'Profile' && <ProfileForm pr={pr} save={save} />}
       {tab === 'WhatsApp AI' && <WaForm pr={pr} save={save} />}

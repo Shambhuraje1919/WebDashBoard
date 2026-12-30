@@ -26,10 +26,16 @@ const visible = (e: Element | null): e is HTMLElement => {
   return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth && getComputedStyle(e).visibility !== 'hidden';
 };
 
-/** First visible element for a selector, or the visible button whose text is `text`. */
+/**
+ * First visible element for a selector, or the visible button whose text is `text`.
+ * Menu items and tabs also carry their English name in data-label, so the pointer finds them
+ * when the app shows Hindi or Marathi (the text then differs).
+ */
 export function find(sel: string, text?: string): HTMLElement | null {
   const all = [...document.querySelectorAll(sel)];
-  return (all.find(e => (!text || e.textContent?.trim().toLowerCase() === text.toLowerCase()) && visible(e)) as HTMLElement) ?? null;
+  const t = text?.toLowerCase();
+  const hit = (e: Element) => !t || e.textContent?.trim().toLowerCase() === t || e.getAttribute('data-label')?.toLowerCase() === t;
+  return (all.find(e => hit(e) && visible(e)) as HTMLElement) ?? null;
 }
 
 async function glide(nx: number, ny: number, ms = 420) {

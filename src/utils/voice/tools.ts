@@ -520,10 +520,11 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
   // Show what the voice filled in: a cursor types each changed field (visual only, not awaited).
   // The model sometimes sends the same call twice in a row: run it once, keep the second one silent.
   const sig = name + stable(args ?? {}); // same content in any key order counts as the same call
-  if (sig === lastCall.sig && Date.now() - lastCall.at < 4000) {
+  if (sig === lastCall.sig && Date.now() - lastCall.at < 6000) {
     lastCall.at = Date.now(); // repeats keep the window open, so a burst of retries never runs twice
     // Tell her what the first call already did, or she keeps "retrying" (13 scrolls in a row).
-    return { ok: true, duplicate: true, say: '', note: `Already done once${lastCall.say ? ` ("${lastCall.say}")` : ''}. Do not call any tool again for this request. Wait for the owner.` };
+    // An empty say made her retry the call up to 15 times (3-7 s of silence): hand back the words to say now.
+    return { ok: true, duplicate: true, say: lastCall.say, note: `DONE already, it worked. Call no tool now. Reply to the owner now${lastCall.say ? ` with exactly: "${lastCall.say}"` : ''}, then wait.` };
   }
   lastCall = { sig, at: Date.now(), say: '' };
   const before = snapshot(useStore.getState().screen);
@@ -540,6 +541,9 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
   return r;
 }
 let lastCall = { sig: '', at: 0, say: '' };
+
+/** The owner spoke again: the same request may run again ("scroll down" twice is two scrolls). Only the model's own retries are blocked. */
+export function newTurn() { lastCall.sig = ''; }
 /** JSON with object keys sorted, so {a,b} and {b,a} give the same text. */
 export const stable = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(stable).join(',')}]`

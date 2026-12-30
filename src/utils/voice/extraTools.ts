@@ -120,19 +120,20 @@ async function appControl(a: { action?: string }): Promise<Result> {
       setTheme(t);
       return { ok: true, say: t === 'dark' ? 'Night mode on.' : 'Day mode on.' };
     }
-    case 'scroll_auto': {
-      // "Scroll karna shuru karo": keep scrolling slowly until "ruko / bas" or the end.
-      const el = scrollArea();
+    case 'scroll_auto': case 'scroll_auto_up': {
+      // "Scroll karna shuru karo": keep scrolling slowly (down, or up for scroll_auto_up) until "ruko / bas" or the end.
+      const el = scrollArea(), dir = a.action === 'scroll_auto_up' ? -1 : 1;
       stopAuto();
-      await pointScroll(el, 1, () => {});
+      await pointScroll(el, dir, () => {});
       let last = -1;
       const step = () => {
-        if (el.scrollTop === last || el.scrollTop + el.clientHeight >= el.scrollHeight - 2) { autoRaf = 0; return; }
-        last = el.scrollTop; el.scrollTop += 2.2; autoRaf = requestAnimationFrame(step);
+        const end = dir > 0 ? el.scrollTop + el.clientHeight >= el.scrollHeight - 2 : el.scrollTop <= 0;
+        if (el.scrollTop === last || end) { autoRaf = 0; return; }
+        last = el.scrollTop; el.scrollTop += 2.2 * dir; autoRaf = requestAnimationFrame(step);
       };
       autoRaf = requestAnimationFrame(step);
       for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(ev, stopAuto, { once: true, passive: true });
-      return { ok: true, say: 'Scroll kar raha hoon. Rokna ho to "ruko" boliye.' };
+      return { ok: true, say: `${dir > 0 ? 'Neeche' : 'Upar'} scroll kar rahi hoon. Rokna ho to "ruko" boliye.` };
     }
     case 'scroll_stop':
       stopAuto();

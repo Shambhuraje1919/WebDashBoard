@@ -3,7 +3,7 @@
 import { greetingNote } from '../alerts';
 import { GoogleGenAI, type LiveServerMessage, type Session } from '@google/genai';
 import { useStore } from '../store';
-import { runTool } from './tools';
+import { runTool, newTurn } from './tools';
 import { rms, freq, type Driver, type VoiceSession } from './types';
 import { vlog, vlogFlush, vlogStart } from './log';
 import { clean } from './clean';
@@ -186,7 +186,10 @@ export class GeminiVoice implements Driver {
       }
     }
 
-    if (sc?.inputTranscription?.text) this.inText += sc.inputTranscription.text;
+    if (sc?.inputTranscription?.text) {
+      if (!this.inText.trim()) newTurn(); // the owner started a new request
+      this.inText += sc.inputTranscription.text;
+    }
     if (sc?.outputTranscription?.text) {
       if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); vlog('you', { text: this.inText.trim() }); this.inText = ''; }
       if (!this.muted) this.outText += sc.outputTranscription.text;

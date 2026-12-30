@@ -345,7 +345,8 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
   const st = useStore.getState(), pr = st.profile;
   const v = norm(a.value);
   const open = async (tab: 'Profile' | 'Orb' | 'Bhasha' | 'WhatsApp AI' | 'Uploads') => {
-    if (st.screen !== 'settings') { await pointAt(find('.rail-item', 'Settings') ?? find('.rail-item', 'सेटिंग')); st.go('settings'); await new Promise(r => setTimeout(r, 150)); }
+    if (st.screen !== 'settings') { await pointAt(find('.rail-item', 'Settings')); st.go('settings'); await new Promise(r => setTimeout(r, 150)); }
+    if (useStore.getState().settingsTab !== tab) await pointAt(find('[role="tab"]', tab)); // the pointer clicks the tab too
     useStore.setState({ settingsTab: tab });
   };
   const set = async (p: Parameters<typeof api.profile.set>[0], label: string) => {

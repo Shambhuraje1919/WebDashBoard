@@ -88,7 +88,7 @@ export default function App() {
       <nav className="rail" aria-label="Main">
         <div className="logo" title="FreeDive AI">F</div>
         {NAV.map(n => (
-          <button key={n.id} className={`rail-item ${screen === n.id ? 'on' : ''}`} onClick={() => go(n.id)} aria-current={screen === n.id}>
+          <button key={n.id} data-label={n.label} className={`rail-item ${screen === n.id ? 'on' : ''}`} onClick={() => go(n.id)} aria-current={screen === n.id}>
             <n.icon size={20} />
             <span>{t(n.label)}</span>
           </button>
