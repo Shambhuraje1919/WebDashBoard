@@ -110,6 +110,27 @@ app.post('/api/voice/log', (req, res) => {
   if (lines.length) fs.appendFile('data/voice-log.jsonl', lines.join('\n') + '\n', () => {});
   res.json({ ok: true });
 });
+// Read it back (signed in): newest last. ?last=200 (max 2000), ?call=<id> for one conversation, ?q=<text> to filter.
+// Reads only the file's tail, so a big log stays cheap.
+app.get('/api/voice/log', async (req, res) => {
+  const last = Math.min(2000, Math.max(1, Number(req.query.last) || 200));
+  const call = String(req.query.call ?? ''), q = String(req.query.q ?? '').toLowerCase();
+  try {
+    const fh = await fs.promises.open('data/voice-log.jsonl', 'r');
+    try {
+      const { size } = await fh.stat(), len = Math.min(size, 4 * 1024 * 1024);
+      const buf = Buffer.alloc(len);
+      await fh.read(buf, 0, len, size - len);
+      let rows = buf.toString('utf8').split('\n').slice(len < size ? 1 : 0).filter(Boolean); // first line may be cut
+      if (call) rows = rows.filter(l => l.includes(`"call":"${call}"`));
+      if (q) rows = rows.filter(l => l.toLowerCase().includes(q));
+      res.json({ rows: rows.slice(-last).map(l => { try { return JSON.parse(l); } catch { return { raw: l }; } }) });
+    } finally { await fh.close(); }
+  } catch (e: any) {
+    if (e.code === 'ENOENT') return res.json({ rows: [] });
+    res.status(500).json({ error: e.message });
+  }
+});
 
 app.use('/api/shop', shopRoutes());
 app.use('/api', routes);
