@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Camera, Trash2, MessageCircle } from 'lucide-react';
 import { useStore, type SettingsTab } from '../utils/store';
-import { api, refreshProfile } from '../utils/api';
+import { api, refreshProfile, type UploadRow } from '../utils/api';
 import { useT } from '../utils/i18n';
 import { LANGS, ORB_COLORS, VOICES, SHOP_TYPES, LICENSE_TYPES, STATES, type Profile } from '../domain/profile';
 import { Orb } from '../components/Orb';
 
-const TABS: SettingsTab[] = ['Profile', 'WhatsApp AI', 'Orb', 'Bhasha'];
+const TABS: SettingsTab[] = ['Profile', 'WhatsApp AI', 'Orb', 'Bhasha', 'Uploads'];
 
 export function Settings({ toast }: { toast: (m: string) => void }) {
   const t = useT();
@@ -27,6 +27,7 @@ export function Settings({ toast }: { toast: (m: string) => void }) {
       {tab === 'WhatsApp AI' && <WaForm pr={pr} save={save} />}
       {tab === 'Orb' && <OrbForm pr={pr} save={save} />}
       {tab === 'Bhasha' && <LangForm pr={pr} save={save} />}
+      {tab === 'Uploads' && <UploadsList />}
     </div>
   );
 }
@@ -293,6 +294,31 @@ function TryChat({ pr }: { pr: Profile }) {
           </button>
         </div>
       </div>
+    </section>
+  );
+}
+
+/** Who uploaded which scheme photo / PDF, when, from which IP and device (last 90 days). */
+function UploadsList() {
+  const t = useT();
+  const [rows, setRows] = useState<UploadRow[] | null>(null);
+  useEffect(() => { api.uploads().then(setRows).catch(() => setRows([])); }, []);
+  const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return (
+    <section className="card set-card">
+      <h3 className="lbl">{t('Upload history')}</h3>
+      <p className="muted small">{t('Kisne kab kya upload kiya: IP aur device ke saath. 90 din tak rakha jaata hai.')}</p>
+      {rows === null ? <p className="muted small">…</p> : !rows.length ? <p className="muted small">{t('Abhi koi upload nahi.')}</p> : (
+        <div className="up-list">
+          {rows.map(r => (
+            <div key={r.id} className={`up-row${r.ok ? '' : ' fail'}`}>
+              <div className="up-top"><b>{when(r.at)}</b><span className="muted">{r.kind === 'po-pdf' ? 'PO PDF' : 'Scheme'} · {r.kb} KB{r.ok ? '' : ` · ${t('fail')}`}</span></div>
+              <div className="up-file">{r.file}{r.note ? <span className="muted"> — {r.note}</span> : null}</div>
+              <div className="muted small">{r.user} · {r.device} · IP {r.ip}</div>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

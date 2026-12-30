@@ -344,7 +344,7 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
   const { LANGS, ORB_COLORS, VOICES } = await import('../../domain/profile');
   const st = useStore.getState(), pr = st.profile;
   const v = norm(a.value);
-  const open = async (tab: 'Profile' | 'Orb' | 'Bhasha' | 'WhatsApp AI') => {
+  const open = async (tab: 'Profile' | 'Orb' | 'Bhasha' | 'WhatsApp AI' | 'Uploads') => {
     if (st.screen !== 'settings') { await pointAt(find('.rail-item', 'Settings') ?? find('.rail-item', 'सेटिंग')); st.go('settings'); await new Promise(r => setTimeout(r, 150)); }
     useStore.setState({ settingsTab: tab });
   };
@@ -420,7 +420,7 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
       return { ok: true, say: `${what[a.action]} likh liya: ${val}.` };
     }
     default: {
-      const tab = /whatsapp/.test(v) ? 'WhatsApp AI' : /(orb|rang|awaaz|voice|size|lehar)/.test(v) ? 'Orb' : /(bhasha|language|भाषा)/.test(v) ? 'Bhasha' : 'Profile';
+      const tab = /(upload|itihas|history|photo kisne|kisne upload)/.test(v) ? 'Uploads' : /whatsapp/.test(v) ? 'WhatsApp AI' : /(orb|rang|awaaz|voice|size|lehar)/.test(v) ? 'Orb' : /(bhasha|language|भाषा)/.test(v) ? 'Bhasha' : 'Profile';
       await open(tab);
       return { ok: true, say: v ? `${tab} khul gaya.` : 'Settings khul gaya.' };
     }

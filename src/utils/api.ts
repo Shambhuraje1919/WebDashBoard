@@ -84,6 +84,7 @@ export const api = {
       return req('/api/wa/send-po', { method: 'POST', body: fd }).then(r => j<{ ok: true; to: string }>(r));
     },
   },
+  uploads: () => req('/api/uploads/log').then(r => j<UploadRow[]>(r)),
   profile: {
     get: () => req('/api/profile').then(r => j<Profile>(r)),
     set: (p: Partial<Omit<Profile, 'orb'>> & { orb?: Partial<Profile['orb']> }) =>
@@ -143,3 +144,6 @@ async function shrinkImage(file: File): Promise<File> {
     return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' }) : file;
   } catch { return file; } // HEIC etc.: the browser can't decode it, send as is
 }
+
+/** One upload in the history (Settings > Uploads). */
+export interface UploadRow { id: string; at: string; user: string; ip: string; device: string; kind: 'scheme' | 'po-pdf'; file: string; kb: number; ok: boolean; note?: string }

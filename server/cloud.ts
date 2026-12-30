@@ -105,8 +105,9 @@ async function pullDocs() {
   for (const f of remote) {
     const out = path.join(UPLOADS, f);
     if (fs.existsSync(out)) continue;
-    fs.writeFileSync(out, Buffer.from(await (await call(`${URL}/storage/v1/object/${BUCKET}/${DIR}${encodeURIComponent(f)}`)).arrayBuffer()));
-    n++;
+    // One unreadable file must not stop the shop: warn and go on (the data itself is already in).
+    try { fs.writeFileSync(out, Buffer.from(await (await call(`${URL}/storage/v1/object/${BUCKET}/${DIR}${encodeURIComponent(f)}`)).arrayBuffer())); n++; }
+    catch (e) { console.warn('[cloud] file not downloaded:', f, (e as Error).message.slice(0, 120)); }
   }
   // First run: upload documents the schemes point to that Storage does not have yet.
   const used = new Set<string>();

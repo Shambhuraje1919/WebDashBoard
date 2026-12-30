@@ -15,6 +15,7 @@ import { waStatus, waConnect, waLogout, waSendDocument, waResume, setIncoming } 
 import { handleWhatsApp, tryChat, whoIs, gemini } from './waAgent.js';
 import { textInstructions, geminiTools, HEARD } from './voiceConfig.js';
 import { promptCache, dropCache } from './promptCache.js';
+import { logUpload, uploadLog } from './uploadLog.js';
 import { suppliers } from './data.js';
 import { authRoutes, authMiddleware } from './auth.js';
 
@@ -120,12 +121,16 @@ app.post('/api/schemes/extract', upload.single('file'), async (req, res) => {
   try {
     const { fields, box } = await extractScheme(req.file.path, req.file.originalname);
     const kept = await keepDoc(req.file.path, req.file.originalname, req.file.mimetype, box);
+    logUpload(req, 'scheme', true, { note: [fields?.name, fields?.given_by].filter(Boolean).join(' · ') || undefined });
     res.json({ fields, document: { name: req.file.originalname, ...kept } });
   } catch (e: any) {
     fs.rmSync(req.file.path, { force: true });
+    logUpload(req, 'scheme', false, { note: e.message });
     res.status(422).json({ error: e.message });
   }
 });
+// Upload history (newest first): Settings > Uploads.
+app.get('/api/uploads/log', (_req, res) => res.json(uploadLog.all().slice(-200).reverse()));
 // Scheme letters / photos, only for signed-in users (this route is behind the /api auth check).
 app.get('/api/docs/:name', (req, res) => {
   const f = docFile(req.params.name);
@@ -161,6 +166,7 @@ app.post('/api/wa/send-po', upload.single('file'), async (req, res) => {
     const pdf = fs.readFileSync(req.file.path);
     fs.rmSync(req.file.path, { force: true });
     await waSendDocument(phone, pdf, String(req.body.file_name || 'PO.pdf'), String(req.body.text ?? '').slice(0, 3000));
+    logUpload(req, 'po-pdf', true, { file: String(req.body.file_name || 'PO.pdf'), bytes: pdf.length, note: `WhatsApp to ${sup.name}` });
     res.json({ ok: true, to: sup.name });
   } catch (e: any) { res.status(502).json({ error: e.message }); }
 });
@@ -178,8 +184,10 @@ waResume();
 const PORT = Number(process.env.PORT || 3001);
 // Upload errors (file over 15 MB etc.): a clear answer instead of a stack trace.
 app.use((err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {
-  if (err instanceof multer.MulterError)
+  if (err instanceof multer.MulterError) {
+    logUpload(_req, _req.path.includes('send-po') ? 'po-pdf' : 'scheme', false, { file: '(not received)', note: err.code });
     return res.status(413).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'File bahut badi hai (15 MB se zyada). Chhoti photo ya PDF bhejiye.' : err.message });
+  }
   next(err);
 });
 
