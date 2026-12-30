@@ -42,10 +42,10 @@ export async function openaiSession() {
 
 let genai: GoogleGenAI | null = null;
 
-export async function geminiSession(handle?: string) {
+export async function geminiSession(handle?: string, mode: 'app' | 'onboard' = 'app') {
   genai ??= new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
   const model = process.env.GEMINI_LIVE_MODEL || 'gemini-4-live';
-  const config = geminiLiveConfig(handle);
+  const config = geminiLiveConfig(handle, mode);
   const now = Date.now();
   const token = await genai.authTokens.create({
     config: {
@@ -60,15 +60,16 @@ export async function geminiSession(handle?: string) {
   return { provider: 'gemini' as const, token: token.name, model, config };
 }
 
-export async function createSession(want?: string, resume?: string) {
+export async function createSession(want?: string, resume?: string, mode: 'app' | 'onboard' = 'app') {
   const avail = availableProviders();
   if (!avail.length) throw new Error('No voice key: set OPENAI_API_KEY or GEMINI_API_KEY in .env');
-  const order: Provider[] = want === 'gemini' || want === 'openai' ? [want] : avail;
+  // Onboarding has its own prompt and tool, built for Gemini Live only.
+  const order: Provider[] = mode === 'onboard' ? ['gemini'] : want === 'gemini' || want === 'openai' ? [want] : avail;
   let last: Error | null = null;
   for (const p of order) {
     if (!avail.includes(p)) { last = new Error(`${p} key not set`); continue; }
     try {
-      return p === 'openai' ? await openaiSession() : await geminiSession(resume);
+      return p === 'openai' ? await openaiSession() : await geminiSession(resume, mode);
     } catch (e) {
       last = e as Error;
       console.warn(`[voice] ${p} session failed:`, last.message);

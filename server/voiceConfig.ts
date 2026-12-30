@@ -1,5 +1,6 @@
 import { profile } from './data.js';
 import { iso } from '../src/domain/shop.js';
+import { STEPS } from '../src/domain/onboard.js';
 // Voice + document extraction share one scheme field definition (JSON Schema).
 // Prompt kept short on purpose: fewer tokens = faster first audio.
 
@@ -279,16 +280,38 @@ The owner talks to you as AUDIO clips recorded on the phone (typed notes from th
 For every audio message: call heard with exactly what they said (${lang === 'hinglish' ? 'Hinglish in Latin letters' : lang === 'marathi' ? 'Marathi in Devanagari, brand names and numbers in English' : 'Hindi in Devanagari, brand names and numbers in English'}), and in that SAME reply call the tool for what they want. Match product, supplier and brand names by sound against the catalogue (paanch = 5, peti = case). If the audio is only noise, background talk or not meant for you, call heard with empty text and nothing else.`;
 }
 
+// ---------- New owner setup (onboarding): its own short prompt and one tool ----------
+const STEP_PROPS = Object.fromEntries(STEPS.map(s => [s.key, { type: 'STRING', description: `${s.label} ("${s.q}")` }]));
+export const FILL_PROFILE = {
+  name: 'fill_profile',
+  description: 'Save what the new owner just told you (only the values they said) and get the next question. Its result say is what you say next, word for word.',
+  parameters: { type: 'OBJECT', properties: {
+    ...STEP_PROPS,
+    skip: { type: 'BOOLEAN', description: 'true when they say skip / pata nahi / nahi hai / baad mein for the current question' },
+    finish: { type: 'BOOLEAN', description: 'true only when they want to stop the setup now ("baad mein karenge", "bas", "chhodo")' },
+  } },
+};
+
+/** text = mobile app (captions, audio clips); otherwise Live voice. */
+export function onboardInstructions(text = false) {
+  return `You are FreeDive AI, a friendly woman, helping a NEW liquor-shop owner set up the app in a short spoken chat.
+The app decides the questions, you only listen: after EVERY answer call fill_profile with the values they said, then ${text ? 'write' : 'say'} the result's say word for word and nothing else.
+Questions in order: ${STEPS.map(s => `${s.key} = "${s.q}"`).join('; ')}.
+If one answer has several values ("Ramesh Patil, Patil Wines, Pune"), pass them all. Names and places in proper case. Phone, pincode: exactly the digits said, never guess. GST and UPI: exactly as spelled. "Skip / pata nahi / nahi hai" -> skip true. "Baad mein / bas / chhodo" -> finish true.
+If the words are unclear, call nothing and ask in 3-6 words ("Maaf kijiye, phir se boliye?"). Never ask your own questions, never talk about anything else, never use emoji. Feminine Hindi forms. Hinglish in Latin letters.
+${text ? 'For every audio message first call heard with exactly what they said, in the same reply.' : `When the app sends 'Say exactly: "..."', speak exactly that line.`}`;
+}
+
 /** handle = resume an earlier Live session (same conversation) after Google ends a connection (~10 min). */
-export function geminiLiveConfig(handle?: string) {
+export function geminiLiveConfig(handle?: string, mode: 'app' | 'onboard' = 'app') {
   return {
     responseModalities: ['AUDIO'],
     // Google sends a resume handle during the talk; a new connection with it carries on the same conversation.
     sessionResumption: handle ? { handle } : {},
     // Without this a voice session ends after ~15 min; older turns get summarised away instead.
     contextWindowCompression: { slidingWindow: {} },
-    systemInstruction: instructions(),
-    tools: geminiTools(),
+    systemInstruction: mode === 'onboard' ? onboardInstructions() : instructions(),
+    tools: mode === 'onboard' ? [{ functionDeclarations: [FILL_PROFILE] }] : geminiTools(),
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: profile.get().voice || process.env.GEMINI_VOICE || 'Aoede' } } },
     realtimeInputConfig: {
       automaticActivityDetection: {

@@ -4,15 +4,20 @@ import fs from 'node:fs';
 import { cloudPush } from './cloud.js';
 import type { Request, Response, NextFunction, Router } from 'express';
 import express from 'express';
+import { iso } from '../src/domain/shop.js';
+import { profile } from './data.js';
+import { mergeProfile } from '../src/domain/profile.js';
 
 const USERS = 'data/users.json';
 const SESSIONS = 'data/sessions.json';
 const COOKIE = 'ov_session';
 const TTL_MS = 7 * 24 * 3600_000;
 const DEMO = { username: 'demo', name: 'Rajesh Patil', role: 'Owner' };
-export const demoEnabled = () => process.env.DEMO_LOGIN !== 'false';
+// Demo button works until this date (inclusive, India date), then hides itself; DEMO_UNTIL in env moves it.
+export const demoUntil = () => (/^\d{4}-\d{2}-\d{2}$/.test(process.env.DEMO_UNTIL ?? '') ? process.env.DEMO_UNTIL! : '2027-01-13');
+export const demoEnabled = () => process.env.DEMO_LOGIN !== 'false' && iso() <= demoUntil();
 
-interface User { username: string; name: string; role: string; hash: string; salt: string }
+interface User { username: string; name: string; role: string; hash: string; salt: string; onboarded?: boolean; created?: string }
 interface Session { username: string; expires: number }
 
 fs.mkdirSync('data', { recursive: true });
@@ -61,9 +66,9 @@ function startSession(req: Request, res: Response, username: string) {
 }
 
 function userFor(username: string) {
-  if (username === DEMO.username && demoEnabled()) return DEMO;
+  if (username === DEMO.username && demoEnabled()) return { ...DEMO, onboarded: true };
   const u = users.find(x => x.username === username);
-  return u ? { username: u.username, name: u.name, role: u.role } : null;
+  return u ? { username: u.username, name: u.name, role: u.role, onboarded: u.onboarded !== false } : null;
 }
 
 export function currentUser(req: Request) {
@@ -88,7 +93,9 @@ const fails = new Map<string, { n: number; until: number }>();
 export function authRoutes(): Router {
   const r = express.Router();
 
-  r.get('/config', (_req, res) => res.json({ demo: demoEnabled() }));
+  // signup: only while the shop has no account yet, and only with the setup code (SIGNUP_CODE in env),
+  // so a stranger who finds the site first cannot claim the shop.
+  r.get('/config', (_req, res) => res.json({ demo: demoEnabled(), demo_until: demoUntil(), signup: !users.length && !!process.env.SIGNUP_CODE }));
   r.get('/me', (req, res) => {
     const u = currentUser(req);
     u ? res.json(u) : res.status(401).json({ error: 'Not signed in' });
@@ -107,6 +114,46 @@ export function authRoutes(): Router {
     fails.delete(ip);
     const token = startSession(req, res, u.username);
     res.json({ user: userFor(u.username), token });
+  });
+
+  // First account = the shop's Owner. Afterwards the owner adds staff (not open sign-up).
+  r.post('/signup', (req, res) => {
+    const ip = req.ip || 'x';
+    const f = fails.get(ip);
+    if (f && f.n >= 10 && f.until > Date.now()) return res.status(429).json({ error: 'Bahut koshish ho gayi. Thodi der baad.' });
+    if (users.length) return res.status(403).json({ error: 'Is dukaan ka account pehle se bana hai. Sign in kijiye.' });
+    if (!process.env.SIGNUP_CODE) return res.status(403).json({ error: 'Sign-up abhi band hai.' });
+    const b = req.body || {};
+    const code = String(b.code ?? '').trim();
+    const ok = code.length === process.env.SIGNUP_CODE.length && crypto.timingSafeEqual(Buffer.from(code), Buffer.from(process.env.SIGNUP_CODE));
+    if (!ok) {
+      fails.set(ip, { n: (f?.until ?? 0) > Date.now() ? f!.n + 1 : 1, until: Date.now() + 15 * 60_000 });
+      return res.status(401).json({ error: 'Setup code galat hai.' });
+    }
+    const name = String(b.name ?? '').trim().slice(0, 60);
+    const username = String(b.username ?? '').trim().toLowerCase();
+    const password = String(b.password ?? '');
+    if (name.length < 2) return res.status(400).json({ error: 'Apna naam likhiye.' });
+    if (!/^[a-z0-9._@-]{3,40}$/.test(username) || username === DEMO.username) return res.status(400).json({ error: 'Username 3-40 akshar: a-z, 0-9, . _ @ - (ya mobile number).' });
+    if (password.length < 6) return res.status(400).json({ error: 'Password kam se kam 6 akshar ka.' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    users.push({ username, name, role: 'Owner', salt, hash: hashPw(password, salt), onboarded: false, created: new Date().toISOString() });
+    save(USERS, users);
+    // A new owner = their own shop: start the shop details fresh (onboarding fills them), keep language and orb look.
+    profile.set(mergeProfile(profile.get(), { owner_name: name, shop_name: '', city: '', phone: '', whatsapp: '', email: '', photo: '',
+      address: '', pincode: '', license_type: '', gstin: '', pan: '', upi: '' }));
+    fails.delete(ip);
+    const token = startSession(req, res, username);
+    res.json({ user: userFor(username), token });
+  });
+
+  // Voice onboarding finished (or skipped): don't show it again.
+  r.post('/onboarded', (req, res) => {
+    const me = currentUser(req);
+    if (!me) return res.status(401).json({ error: 'Not signed in' });
+    const u = users.find(x => x.username === me.username);
+    if (u && u.onboarded === false) { u.onboarded = true; save(USERS, users); }
+    res.json({ ok: true });
   });
 
   r.post('/demo', (req, res) => {

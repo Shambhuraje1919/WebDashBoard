@@ -7,6 +7,8 @@ import { runTool } from './tools';
 import { rms, freq, type Driver, type VoiceSession } from './types';
 import { vlog, vlogFlush, vlogStart } from './log';
 import { clean } from './clean';
+import { voiceMode } from './mode';
+import { currentQuestion } from '../onboard';
 
 const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
 const ECHO_RMS = 0.08;   // while the assistant talks, only louder (direct) speech gets through
@@ -100,7 +102,8 @@ export class GeminiVoice implements Driver {
     // Stream mic only after the socket is open.
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
-    if (!this.quiet) (this.resumeNote ? Promise.resolve(this.resumeNote) : greetingNote()).then(t => this.note(t, true));
+    if (!this.quiet) (this.resumeNote ? Promise.resolve(this.resumeNote)
+      : voiceMode.onboard ? Promise.resolve(`Say exactly: "${currentQuestion()}"`) : greetingNote()).then(t => this.note(t, true));
   }
 
   stop() {

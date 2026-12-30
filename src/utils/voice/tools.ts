@@ -1,3 +1,4 @@
+import { fillProfile } from '../onboard';
 import { useStore, newLine, emptyPO, type CatalogData, type PODraft } from '../store';
 import { buildScheme, nextAsk, matchProducts, whichProduct, notFound, type ProductDesc } from '../../domain/draft';
 import { evaluateLine, validatePO } from '../../domain/engine';
@@ -556,6 +557,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
   const st = useStore.getState();
   try {
     switch (name) {
+      case 'fill_profile': return await fillProfile(args ?? {});
       case 'update_scheme': {
         { const prev = st.draft; pushUndo('scheme ki pichli baat', () => useStore.setState({ draft: prev })); }
         // "Company ne diya" / "supplier ne diya" without a name: fill the real one, or ask.

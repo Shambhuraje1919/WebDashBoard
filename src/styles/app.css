@@ -793,3 +793,28 @@ button.avatar { border: 0; cursor: pointer; }
 .up-row.fail { border-color: var(--danger, #B4323A); }
 .up-top { display: flex; justify-content: space-between; gap: var(--s-2); flex-wrap: wrap; font-size: 13px; }
 .up-file { font-size: 14px; word-break: break-word; }
+
+/* Login: tabs, password eye */
+.login-tabs { display: flex; width: 100%; }
+.login-tabs button { flex: 1; }
+.pw { position: relative; display: block; }
+.pw .inp { width: 100%; padding-right: 44px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+
+/* New owner setup (voice onboarding) */
+.onboard { min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: var(--s-5); padding: var(--s-5); max-width: 1100px; margin: 0 auto; align-items: start; }
+.onboard-voice { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); text-align: center; position: sticky; top: var(--s-5); }
+.onboard-bar { width: 100%; max-width: 360px; height: 6px; border-radius: 3px; background: var(--canvas); overflow: hidden; }
+.onboard-bar span { display: block; height: 100%; background: var(--brand); transition: width .4s; }
+.onboard-q { font-size: 24px; line-height: 1.35; font-weight: 600; margin: 0; max-width: 520px; }
+.onboard-form { display: flex; flex-direction: column; gap: var(--s-2); }
+.onboard-form h2 { font-size: var(--fs-16); margin: 0 0 var(--s-2); }
+.onboard-row > span { display: flex; align-items: center; gap: 6px; }
+.onboard-row.now .inp { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-50); }
+.onboard-row .ok { color: var(--state-ok, #16a34a); }
+.onboard-actions { display: flex; justify-content: space-between; gap: var(--s-2); margin-top: var(--s-2); }
+@media (max-width: 760px) {
+  .onboard { grid-template-columns: 1fr; padding: var(--s-3); }
+  .onboard-voice { position: static; }
+  .onboard-q { font-size: 21px; }
+}

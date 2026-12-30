@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Mic, List, ShoppingCart, Package, Store, Settings as Gear, LogOut } from 'lucide-react';
 import { CreateScheme } from './screens/CreateScheme';
 import { Schemes } from './screens/Schemes';
@@ -9,6 +9,7 @@ import { Settings } from './screens/Settings';
 import { useT } from './utils/i18n';
 import { ORB_COLORS } from './domain/profile';
 import { Login } from './screens/Login';
+import { Onboarding } from './screens/Onboarding';
 import { VoiceDock } from './components/VoiceDock';
 import { CameraSheet } from './components/CameraSheet';
 import { ShareSheet } from './components/ShareSheet';
@@ -69,6 +70,8 @@ export default function App() {
     return stopLive;
   }, [user]);
 
+  const onboarded = useCallback(() => setUser(u => (u ? { ...u, onboarded: true } : u)), []);
+
   async function signOut() {
     rt.stop();
     useStore.getState().reset();
@@ -78,6 +81,7 @@ export default function App() {
 
   if (user === undefined) return <div className="boot muted">Loading…</div>;
   if (!user) return <Login onIn={setUser} />;
+  if (user.onboarded === false) return <Onboarding name={user.name} onDone={onboarded} />;
 
   return (
     <div className="shell">

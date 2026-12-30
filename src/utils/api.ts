@@ -3,9 +3,10 @@ import type { Scheme, PO, Product, Price, Shop, Supplier, SchemeDoc } from '../d
 import type { CatalogData } from './store';
 import type { ShopData, Move, KhataEntry, ClaimPay, ShopInfo } from '../domain/shop';
 import type { Profile } from '../domain/profile';
+import { voiceMode } from './voice/mode';
 
 export interface WAStatus { state: 'off' | 'connecting' | 'qr' | 'open'; qr: string | null; me: string | null }
-export interface User { username: string; name: string; role: string }
+export interface User { username: string; name: string; role: string; onboarded?: boolean }
 
 // Cookie is primary; the Bearer token is a fallback for embedded browsers (editor preview,
 // mobile app WebView) that drop cookies. Server accepts either.
@@ -34,7 +35,9 @@ const post = (url: string, body?: object) =>
 const signedIn = (r: { user: User; token: string }) => { setToken(r.token); return r; };
 
 export const auth = {
-  config: () => req('/api/auth/config').then(r => j<{ demo: boolean }>(r)),
+  config: () => req('/api/auth/config').then(r => j<{ demo: boolean; demo_until?: string; signup?: boolean }>(r)),
+  signup: (b: { name: string; username: string; password: string; code: string }) => post('/api/auth/signup', b).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
+  onboarded: () => post('/api/auth/onboarded').then(r => j(r)),
   me: () => req('/api/auth/me').then(r => j<User>(r)),
   login: (username: string, password: string) => post('/api/auth/login', { username, password }).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
   demo: () => post('/api/auth/demo').then(r => j<{ user: User; token: string }>(r)).then(signedIn),
@@ -43,7 +46,7 @@ export const auth = {
 
 export const api = {
   session: (provider?: 'openai' | 'gemini', resume?: string) =>
-    post(`/api/voice/session?${new URLSearchParams({ ...(provider ? { provider } : {}), ...(resume ? { resume } : {}) })}`).then(r => j<{ provider: 'openai' | 'gemini'; token: string; model: string; providers: ('openai' | 'gemini')[]; config?: Record<string, unknown> }>(r)),
+    post(`/api/voice/session?${new URLSearchParams({ ...(provider ? { provider } : {}), ...(resume ? { resume } : {}), ...(voiceMode.onboard ? { mode: 'onboard' } : {}) })}`).then(r => j<{ provider: 'openai' | 'gemini'; token: string; model: string; providers: ('openai' | 'gemini')[]; config?: Record<string, unknown> }>(r)),
   voiceLog: (events: unknown[]) => req('/api/voice/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ events }), keepalive: true }),
   catalog: () => req('/api/catalog').then(r => j<CatalogData>(r)),
   schemes: () => req('/api/schemes').then(r => j<Scheme[]>(r)),

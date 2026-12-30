@@ -13,7 +13,7 @@ import { extractScheme } from './extract.js';
 import { keepDoc, docFile, cleanUploads } from './docs.js';
 import { waStatus, waConnect, waLogout, waSendDocument, waResume, setIncoming } from './whatsapp.js';
 import { handleWhatsApp, tryChat, whoIs, gemini } from './waAgent.js';
-import { textInstructions, geminiTools, HEARD } from './voiceConfig.js';
+import { textInstructions, geminiTools, HEARD, onboardInstructions, FILL_PROFILE } from './voiceConfig.js';
 import { promptCache, dropCache } from './promptCache.js';
 import { logUpload, uploadLog } from './uploadLog.js';
 import { suppliers } from './data.js';
@@ -54,7 +54,7 @@ app.post('/api/voice/session', async (req, res) => {
   try {
     // resume = Gemini session handle (opaque, from Google): only well-formed ones pass.
     const resume = typeof req.query.resume === 'string' && /^[\w\-+/=.:]{8,512}$/.test(req.query.resume) ? req.query.resume : undefined;
-    res.json({ ...(await createSession(String(req.query.provider || ''), resume)), providers: availableProviders() });
+    res.json({ ...(await createSession(String(req.query.provider || ''), resume, req.query.mode === 'onboard' ? 'onboard' : 'app')), providers: availableProviders() });
   } catch (e: any) {
     res.status(502).json({ error: e.message });
   }
@@ -71,10 +71,12 @@ app.post('/api/voice/turn', async (req, res) => {
   try {
     const t0 = Date.now();
     const model = process.env.TEXT_MODEL || process.env.WA_MODEL || process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
-    const system = textInstructions(), tools = geminiTools(HEARD);
+    const onboard = req.body?.mode === 'onboard'; // new owner setup: short prompt, one tool, no cache
+    const system = onboard ? onboardInstructions(true) : textInstructions();
+    const tools = onboard ? [{ functionDeclarations: [HEARD, FILL_PROFILE] }] : geminiTools(HEARD);
     const generationConfig = { temperature: 0.2, thinkingConfig: { thinkingLevel: 'minimal' } };
     // Instructions + tools from the explicit cache (always the cheap rate); the normal request if caching fails.
-    const cache = await promptCache(model, system, tools);
+    const cache = onboard ? null : await promptCache(model, system, tools);
     let d: any, via = 'full';
     if (cache) {
       try { d = await gemini({ cachedContent: cache, contents, generationConfig }, model); via = 'cache'; }

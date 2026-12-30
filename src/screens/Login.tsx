@@ -1,19 +1,25 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Zap } from 'lucide-react';
+import { Eye, EyeOff, Zap } from 'lucide-react';
 import { auth, type User } from '../utils/api';
 import { ThemeToggle } from '../components/ThemeToggle';
 
+type Cfg = { demo: boolean; demo_until?: string; signup?: boolean };
+const day = (d?: string) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
+
+/** Sign in, create the shop's first (owner) account, or try the demo while it lasts. */
 export function Login({ onIn }: { onIn: (u: User) => void }) {
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
+  const [cfg, setCfg] = useState<Cfg>({ demo: false });
+  const [mode, setMode] = useState<'in' | 'up'>('in');
+  const [f, setF] = useState({ name: '', username: '', password: '', code: '' });
+  const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [demo, setDemo] = useState(false);
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
-  // Retry until the API answers (it may be restarting), so the demo button never silently disappears.
+  // Retry until the API answers (it may be restarting), so the buttons never silently disappear.
   useEffect(() => {
     let stop = false, timer = 0;
-    const load = (wait: number) => auth.config().then(c => !stop && setDemo(c.demo)).catch(() => {
+    const load = (wait: number) => auth.config().then(c => !stop && setCfg(c)).catch(() => {
       if (!stop) timer = window.setTimeout(() => load(Math.min(wait * 2, 5000)), wait);
     });
     load(500);
@@ -25,7 +31,11 @@ export function Login({ onIn }: { onIn: (u: User) => void }) {
     try { onIn((await fn()).user); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
-  const submit = (e: FormEvent) => { e.preventDefault(); run(() => auth.login(username, password)); };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    run(() => (mode === 'in' ? auth.login(f.username, f.password) : auth.signup(f)));
+  };
+  const up = mode === 'up';
 
   return (
     <div className="login">
@@ -33,25 +43,54 @@ export function Login({ onIn }: { onIn: (u: User) => void }) {
       <form className="card login-card" onSubmit={submit}>
         <div className="logo lg">F</div>
         <h1>FreeDive AI</h1>
-        <p className="muted small">Bas boliye, dukaan ka kaam ho jayega. Sign in to continue.</p>
+        <p className="muted small">Bas boliye, dukaan ka kaam ho jayega.</p>
 
+        {cfg.signup && (
+          <div className="seg login-tabs" role="tablist">
+            <button type="button" role="tab" aria-selected={!up} className={!up ? 'on' : ''} onClick={() => { setMode('in'); setError(null); }}>Sign in</button>
+            <button type="button" role="tab" aria-selected={up} className={up ? 'on' : ''} onClick={() => { setMode('up'); setError(null); }}>Naya account</button>
+          </div>
+        )}
+
+        {up && (
+          <label className="lbl">Aapka naam
+            <input className="inp" autoComplete="name" value={f.name} onChange={set('name')} placeholder="Ramesh Patil" required />
+          </label>
+        )}
         <label className="lbl">Username
-          <input className="inp" autoComplete="username" autoCapitalize="none" value={username} onChange={e => setUsername(e.target.value)} required />
+          <input className="inp" autoComplete="username" autoCapitalize="none" value={f.username} onChange={set('username')}
+            placeholder={up ? 'mobile number ya naam' : ''} required />
         </label>
         <label className="lbl">Password
-          <input className="inp" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} required />
+          <span className="pw">
+            <input className="inp" type={show ? 'text' : 'password'} autoComplete={up ? 'new-password' : 'current-password'}
+              minLength={up ? 6 : undefined} value={f.password} onChange={set('password')} required />
+            <button type="button" className="icon-btn pw-eye" aria-label={show ? 'Hide password' : 'Show password'} onClick={() => setShow(!show)}>
+              {show ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+          </span>
+          {up && <span className="muted small">Kam se kam 6 akshar.</span>}
         </label>
+        {up && (
+          <label className="lbl">Setup code
+            <input className="inp" autoComplete="off" autoCapitalize="none" value={f.code} onChange={set('code')} required />
+            <span className="muted small">FreeDive team se mila code.</span>
+          </label>
+        )}
 
         {error && <p className="err small" role="alert">{error}</p>}
 
-        <button className="btn primary full" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button className="btn primary full" disabled={busy}>
+          {busy ? (up ? 'Account ban raha hai…' : 'Signing in…') : up ? 'Account banaiye' : 'Sign in'}
+        </button>
 
-        {demo && (
+        {cfg.demo && !up && (
           <>
             <div className="or"><span>or</span></div>
             <button type="button" className="btn full demo" disabled={busy} onClick={() => run(auth.demo)}>
               <Zap size={16} /> Demo login
             </button>
+            {cfg.demo_until && <p className="muted small center">Demo {day(cfg.demo_until)} tak chalega.</p>}
           </>
         )}
       </form>
