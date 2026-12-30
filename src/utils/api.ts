@@ -6,7 +6,7 @@ import type { Profile } from '../domain/profile';
 import { voiceMode } from './voice/mode';
 
 export interface WAStatus { state: 'off' | 'connecting' | 'qr' | 'open'; qr: string | null; me: string | null }
-export interface User { username: string; name: string; role: string; onboarded?: boolean }
+export interface User { username: string; name: string; role: string; onboarded?: boolean; beta?: boolean }
 
 // Cookie is primary; the Bearer token is a fallback for embedded browsers (editor preview,
 // mobile app WebView) that drop cookies. Server accepts either.
@@ -32,10 +32,12 @@ async function j<T>(r: Response): Promise<T> {
 const post = (url: string, body?: object) =>
   req(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 
-const signedIn = (r: { user: User; token: string }) => { setToken(r.token); return r; };
+// A new sign-in starts onboarding from the top (no answers left over from another account).
+const signedIn = (r: { user: User; token: string }) => { setToken(r.token); localStorage.removeItem('fd-onboard'); return r; };
 
 export const auth = {
-  config: () => req('/api/auth/config').then(r => j<{ demo: boolean; demo_until?: string; signup?: boolean }>(r)),
+  config: () => req('/api/auth/config').then(r => j<{ demo: boolean; demo_until?: string; signup?: boolean; beta?: boolean }>(r)),
+  beta: (name: string) => post('/api/auth/beta', { name }).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
   signup: (b: { name: string; username: string; password: string; code: string }) => post('/api/auth/signup', b).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
   onboarded: () => post('/api/auth/onboarded').then(r => j(r)),
   me: () => req('/api/auth/me').then(r => j<User>(r)),

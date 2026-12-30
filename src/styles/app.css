@@ -818,3 +818,5 @@ button.avatar { border: 0; cursor: pointer; }
   .onboard-voice { position: static; }
   .onboard-q { font-size: 21px; }
 }
+
+.beta-note { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 10px; border-radius: var(--r-2); background: var(--brand-50); color: var(--brand); }

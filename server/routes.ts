@@ -1,6 +1,7 @@
 import express from 'express';
 import { products, prices, shops, suppliers, schemes, pos, settings, targetCounts, priceId, ctxFor, profile } from './data.js';
 import { mergeProfile } from '../src/domain/profile.js';
+import { betaProfile, setBetaProfile } from './auth.js';
 import { evaluateLine, fetchSchemes, validatePO, lineCost } from '../src/domain/engine.js';
 import { toPaise } from '../src/domain/money.js';
 import { buildScheme, type SchemeDraft } from '../src/domain/draft.js';
@@ -11,8 +12,12 @@ const bad = (res: express.Response, error: string | string[], code = 400) =>
   res.status(code).json({ error: Array.isArray(error) ? error.join('; ') : error, errors: Array.isArray(error) ? error : [error] });
 
 // ---------- owner profile, language, orb look ----------
-routes.get('/profile', (_req, res) => res.json({ ...profile.get(), orb: { ...profile.get().orb } }));
-routes.patch('/profile', (req, res) => res.json(profile.set(mergeProfile(profile.get(), req.body))));
+routes.get('/profile', (req, res) => { const p = betaProfile(req) ?? profile.get(); res.json({ ...p, orb: { ...p.orb } }); });
+routes.patch('/profile', (req, res) => {
+  const beta = betaProfile(req); // beta preview: its own copy, the real shop stays as it is
+  if (beta) { const p = mergeProfile(beta, req.body); setBetaProfile(req, p); return res.json(p); }
+  res.json(profile.set(mergeProfile(profile.get(), req.body)));
+});
 
 // ---------- catalogue ----------
 routes.get('/catalog', (_req, res) => res.json({

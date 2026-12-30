@@ -6,7 +6,7 @@ import type { Request, Response, NextFunction, Router } from 'express';
 import express from 'express';
 import { iso } from '../src/domain/shop.js';
 import { profile } from './data.js';
-import { mergeProfile } from '../src/domain/profile.js';
+import { mergeProfile, type Profile } from '../src/domain/profile.js';
 
 const USERS = 'data/users.json';
 const SESSIONS = 'data/sessions.json';
@@ -18,7 +18,12 @@ export const demoUntil = () => (/^\d{4}-\d{2}-\d{2}$/.test(process.env.DEMO_UNTI
 export const demoEnabled = () => process.env.DEMO_LOGIN !== 'false' && iso() <= demoUntil();
 
 interface User { username: string; name: string; role: string; hash: string; salt: string; onboarded?: boolean; created?: string }
-interface Session { username: string; expires: number }
+interface Session { username: string; expires: number; name?: string }
+
+// Beta preview: try sign-up + onboarding as a new owner. Its shop details live only in memory, per session,
+// so the real shop is never changed. Available while the demo is.
+const BETA = 'beta';
+const betaProfiles = new Map<string, Profile>();
 
 fs.mkdirSync('data', { recursive: true });
 const load = <T>(f: string, d: T): T => (fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : d);
@@ -55,18 +60,20 @@ function cookieToken(req: Request) {
   return tokens(req).find(t => sessions[t] && sessions[t].expires > Date.now()) ?? null;
 }
 
-function startSession(req: Request, res: Response, username: string) {
+function startSession(req: Request, res: Response, username: string, name?: string) {
   const token = crypto.randomBytes(32).toString('hex');
   const now = Date.now();
   for (const [k, s] of Object.entries(sessions)) if (s.expires < now) delete sessions[k];
-  sessions[token] = { username, expires: now + TTL_MS };
+  for (const k of betaProfiles.keys()) if (!sessions[k]) betaProfiles.delete(k);
+  sessions[token] = { username, expires: now + TTL_MS, ...(name ? { name } : {}) };
   save(SESSIONS, sessions);
   res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${TTL_MS / 1000}${req.secure ? '; Secure' : ''}`);
   return token;
 }
 
-function userFor(username: string) {
+function userFor(username: string, s?: Session) {
   if (username === DEMO.username && demoEnabled()) return { ...DEMO, onboarded: true };
+  if (username === BETA && demoEnabled()) return { username: BETA, name: s?.name || 'Beta User', role: 'Owner', onboarded: false, beta: true };
   const u = users.find(x => x.username === username);
   return u ? { username: u.username, name: u.name, role: u.role, onboarded: u.onboarded !== false } : null;
 }
@@ -75,8 +82,19 @@ export function currentUser(req: Request) {
   const t = cookieToken(req);
   const s = t ? sessions[t] : null;
   if (!s || s.expires < Date.now()) return null;
-  return userFor(s.username);
+  return userFor(s.username, s);
 }
+
+/** The beta session's own shop details (null for everyone else): a fresh profile with the name typed at sign-up. */
+export function betaProfile(req: Request): Profile | null {
+  const t = cookieToken(req);
+  const s = t ? sessions[t] : null;
+  if (!t || !s || s.username !== BETA) return null;
+  if (!betaProfiles.has(t)) betaProfiles.set(t, mergeProfile(profile.get(), { owner_name: s.name ?? '', shop_name: '', city: '', phone: '', whatsapp: '', email: '', photo: '',
+    address: '', pincode: '', license_type: '', gstin: '', pan: '', upi: '' }));
+  return betaProfiles.get(t)!;
+}
+export function setBetaProfile(req: Request, p: Profile) { const t = cookieToken(req); if (t) betaProfiles.set(t, p); }
 
 /** 401 for every /api route except /api/auth/*. */
 export function authMiddleware(req: Request, res: Response, next: NextFunction) {
@@ -95,7 +113,7 @@ export function authRoutes(): Router {
 
   // signup: only while the shop has no account yet, and only with the setup code (SIGNUP_CODE in env),
   // so a stranger who finds the site first cannot claim the shop.
-  r.get('/config', (_req, res) => res.json({ demo: demoEnabled(), demo_until: demoUntil(), signup: !users.length && !!process.env.SIGNUP_CODE }));
+  r.get('/config', (_req, res) => res.json({ demo: demoEnabled(), demo_until: demoUntil(), signup: !users.length && !!process.env.SIGNUP_CODE, beta: demoEnabled() }));
   r.get('/me', (req, res) => {
     const u = currentUser(req);
     u ? res.json(u) : res.status(401).json({ error: 'Not signed in' });
@@ -154,6 +172,15 @@ export function authRoutes(): Router {
     const u = users.find(x => x.username === me.username);
     if (u && u.onboarded === false) { u.onboarded = true; save(USERS, users); }
     res.json({ ok: true });
+  });
+
+  // Beta: see what a new owner sees (sign-up form, voice onboarding) without an account or setup code.
+  r.post('/beta', (req, res) => {
+    if (!demoEnabled()) return res.status(403).json({ error: 'Beta abhi band hai' });
+    const name = String(req.body?.name ?? '').trim().slice(0, 60);
+    if (name.length < 2) return res.status(400).json({ error: 'Apna naam likhiye.' });
+    const token = startSession(req, res, BETA, name);
+    res.json({ user: userFor(BETA, sessions[token]), token });
   });
 
   r.post('/demo', (req, res) => {
