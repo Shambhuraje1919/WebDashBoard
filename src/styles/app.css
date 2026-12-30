@@ -352,7 +352,8 @@ h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
 
 /* ============ Catalog spreadsheet (DSA-Web "DSA codes" grid) ============ */
 .catalog-sheet { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; }
-.sheet-tabs { display: flex; gap: var(--s-6); border-bottom: 1px solid var(--border); padding: 0 var(--s-2); overflow-x: auto; }
+.sheet-tabs { display: flex; gap: var(--s-6); border-bottom: 1px solid var(--border); padding: 0 var(--s-2); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.sheet-tabs::-webkit-scrollbar { display: none; } /* swipe sideways on small phones, no scrollbar box next to the tabs */
 .sheet-tabs button { border: 0; background: none; padding: 10px 2px 12px; font-size: var(--fs-16); color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
 .sheet-tabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
 .sheet-bar { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; }
