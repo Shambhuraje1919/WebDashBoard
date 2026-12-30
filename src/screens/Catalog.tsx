@@ -10,7 +10,7 @@ import { CATEGORIES, type Product } from '../domain/types';
 export const shownProducts: { rows: Product[] | null } = { rows: null };
 
 // Catalog as a spreadsheet (DSA-Web "DSA codes" look): type in a cell, leave it, it saves.
-const TABS = ['Products', 'Prices', 'Shops', 'Suppliers'] as const;
+const TABS = ['Products', 'Prices', 'Branches', 'Suppliers'] as const;
 type Tab = (typeof TABS)[number];
 const ROWS = 50;
 const NEW_ROWS = 3;
@@ -104,7 +104,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
   const rs = (p?: number | null) => (p == null ? '' : String(p / 100));
 
   const status = busy ? 'Saving…' : failed ? 'Not saved — check the cell' : 'All changes saved';
-  const kind = tab === 'Shops' ? 'shops' : 'suppliers';
+  const kind = tab === 'Branches' ? 'shops' : 'suppliers';
 
   return (
     <div className="catalog-sheet">
@@ -183,9 +183,9 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
             </table>
           )}
 
-          {(tab === 'Shops' || tab === 'Suppliers') && (
+          {(tab === 'Branches' || tab === 'Suppliers') && (
             <table>
-              <thead><tr><th className="sr">Sr. no</th><th className="wide">{tab === 'Shops' ? 'SHOP NAME' : 'SUPPLIER NAME'}</th>{kind === 'suppliers' && <th>WHATSAPP NO.</th>}<th className="act" /></tr></thead>
+              <thead><tr><th className="sr">Sr. no</th><th className="wide">{tab === 'Branches' ? 'BRANCH NAME' : 'SUPPLIER NAME'}</th>{kind === 'suppliers' && <th>WHATSAPP NO.</th>}<th className="act" /></tr></thead>
               <tbody>
                 {catalog[kind].map((x, i) => (
                   <tr key={x.id}>
@@ -200,7 +200,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
                   return (
                     <tr key={`new-${k}-${catalog[kind].length}`} className="blank">
                       <td className="sr">{r + 1}</td>
-                      <td><Cell r={r} c="name" value="" placeholder={k === 0 ? `New ${tab === 'Shops' ? 'shop' : 'supplier'}…` : ''} onSave={v => v && run(api.addNamed(kind, v))} /></td>
+                      <td><Cell r={r} c="name" value="" placeholder={k === 0 ? `New ${tab === 'Branches' ? 'branch' : 'supplier'}…` : ''} onSave={v => v && run(api.addNamed(kind, v))} /></td>
                       {kind === 'suppliers' && <td />}
                       <td className="act" />
                     </tr>

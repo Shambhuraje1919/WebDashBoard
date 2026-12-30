@@ -315,7 +315,7 @@ async function shopInfo(a: { action?: string; date?: string; license_no?: string
   const save = async (p: Parameters<typeof api.shop.setInfo>[0], label: string) => {
     await api.shop.setInfo(p);
     pushUndo(label, () => api.shop.setInfo({ license_no: prev.license_no ?? '', license_expiry: prev.license_expiry ?? '', dry_days: prev.dry_days }));
-    await refreshShop(); await openShop('Dukaan');
+    await refreshShop(); await openShop('License');
   };
   switch (a.action) {
     case 'add_dry_day':
@@ -331,7 +331,7 @@ async function shopInfo(a: { action?: string; date?: string; license_no?: string
       await save({ ...(ok(a.date) ? { license_expiry: a.date } : {}), ...(a.license_no ? { license_no: a.license_no } : {}) }, 'license badlav');
       return { ok: true, say: `License likh liya${ok(a.date) ? `: ${spoken(a.date!)} tak` : ''}. 30 din pehle yaad dilaungi.` };
     default: { // dry_days: what's coming
-      await openShop('Dukaan');
+      await openShop('License');
       const next = prev.dry_days.filter(d => d >= iso());
       const lic = prev.license_expiry ? ` License ${spoken(prev.license_expiry)} tak.` : '';
       return { ok: true, say: next.length ? `Agla dry day ${dayWord(next[0])}: ${spoken(next[0])}.${lic}` : `Koi dry day nahi likha.${lic}` };
@@ -344,7 +344,7 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
   const { LANGS, ORB_COLORS, VOICES } = await import('../../domain/profile');
   const st = useStore.getState(), pr = st.profile;
   const v = norm(a.value);
-  const open = async (tab: 'Profile' | 'Orb' | 'Bhasha' | 'WhatsApp AI' | 'Uploads') => {
+  const open = async (tab: 'Profile' | 'Orb' | 'Bhasha' | 'WhatsApp' | 'Uploads') => {
     if (st.screen !== 'settings') { await pointAt(find('.rail-item', 'Settings')); st.go('settings'); await new Promise(r => setTimeout(r, 150)); }
     if (useStore.getState().settingsTab !== tab) await pointAt(find('[role="tab"]', tab)); // the pointer clicks the tab too
     useStore.setState({ settingsTab: tab });
@@ -401,7 +401,7 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
       if (!a.value?.trim()) return { ok: false, say: 'Unka naam?' };
       if (!/^[6-9]\d{9}$/.test(d) || /(\d)\1{4,}$/.test(d)) return { ok: false, say: 'Number poora 10 digit ka boliye.' };
       if (pr.wa_allowed.some(u => u.phone === d)) return { ok: true, say: 'Ye number pehle se list mein hai.' };
-      useStore.setState({ settingsTab: 'WhatsApp AI' }); await open('WhatsApp AI' as never);
+      useStore.setState({ settingsTab: 'WhatsApp' }); await open('WhatsApp' as never);
       await set({ wa_allowed: [...pr.wa_allowed, { name: a.value.trim(), phone: d, role: a.role === 'owner' ? 'owner' : 'staff' }] }, 'WhatsApp AI list');
       return { ok: true, say: `${a.value.trim()} ab WhatsApp pe FreeDive se baat kar sakte hain${a.role === 'owner' ? '' : ': bikri, stock aur maal'}.` };
     }
@@ -421,7 +421,7 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
       return { ok: true, say: `${what[a.action]} likh liya: ${val}.` };
     }
     default: {
-      const tab = /(upload|itihas|history|photo kisne|kisne upload)/.test(v) ? 'Uploads' : /whatsapp/.test(v) ? 'WhatsApp AI' : /(orb|rang|awaaz|voice|size|lehar)/.test(v) ? 'Orb' : /(bhasha|language|भाषा)/.test(v) ? 'Bhasha' : 'Profile';
+      const tab = /(upload|itihas|history|photo kisne|kisne upload)/.test(v) ? 'Uploads' : /whatsapp/.test(v) ? 'WhatsApp' : /(orb|rang|awaaz|voice|size|lehar)/.test(v) ? 'Orb' : /(bhasha|language|भाषा)/.test(v) ? 'Bhasha' : 'Profile';
       await open(tab);
       return { ok: true, say: v ? `${tab} khul gaya.` : 'Settings khul gaya.' };
     }

@@ -9,8 +9,8 @@ export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking
 export interface Line { who: 'you' | 'ai'; text: string }
 export type CatalogData = Catalog & { settings: Settings; targets: Record<string, number> };
 export type Screen = 'create' | 'schemes' | 'po' | 'catalog' | 'shop' | 'settings';
-export type SettingsTab = 'Profile' | 'WhatsApp AI' | 'Orb' | 'Bhasha' | 'Uploads';
-export type ShopTab = 'Aaj' | 'Stock' | 'Udhaar' | 'Scheme paisa' | 'Register' | 'Dukaan';
+export type SettingsTab = 'Profile' | 'WhatsApp' | 'Orb' | 'Bhasha' | 'Uploads';
+export type ShopTab = 'Aaj' | 'Stock' | 'Udhaar' | 'Scheme paisa' | 'Register' | 'License';
 
 /** The PO being written. Kept here (not in the page) so voice can fill it from anywhere. */
 export interface PODraft {
@@ -33,7 +33,7 @@ interface S {
   share: ShareReq | null;
   camera: 'off' | 'on' | 'reading';
   waOpen: boolean; // WhatsApp connect window
-  catalogTab: 'Products' | 'Prices' | 'Shops' | 'Suppliers';
+  catalogTab: 'Products' | 'Prices' | 'Branches' | 'Suppliers';
   shop: ShopData | null; // stock, udhaar, scheme money (Dukaan page)
   profile: Profile; // owner name, language, orb look (Settings)
   settingsTab: SettingsTab;

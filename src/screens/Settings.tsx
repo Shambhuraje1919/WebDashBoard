@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Camera, Trash2, MessageCircle } from 'lucide-react';
 import { useStore, type SettingsTab } from '../utils/store';
-import { api, refreshProfile, type UploadRow } from '../utils/api';
+import { api, refreshProfile, type UploadRow, type WAStatus } from '../utils/api';
 import { useT } from '../utils/i18n';
 import { LANGS, ORB_COLORS, VOICES, SHOP_TYPES, LICENSE_TYPES, STATES, type Profile } from '../domain/profile';
 import { Orb } from '../components/Orb';
 
-const TABS: SettingsTab[] = ['Profile', 'WhatsApp AI', 'Orb', 'Bhasha', 'Uploads'];
+const TABS: SettingsTab[] = ['Profile', 'WhatsApp', 'Orb', 'Bhasha', 'Uploads'];
 
 export function Settings({ toast }: { toast: (m: string) => void }) {
   const t = useT();
@@ -24,7 +24,7 @@ export function Settings({ toast }: { toast: (m: string) => void }) {
         {TABS.map(x => <button key={x} data-label={x} role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => useStore.setState({ settingsTab: x })}>{t(x)}</button>)}
       </nav>
       {tab === 'Profile' && <ProfileForm pr={pr} save={save} />}
-      {tab === 'WhatsApp AI' && <WaForm pr={pr} save={save} />}
+      {tab === 'WhatsApp' && <WaForm pr={pr} save={save} />}
       {tab === 'Orb' && <OrbForm pr={pr} save={save} />}
       {tab === 'Bhasha' && <LangForm pr={pr} save={save} />}
       {tab === 'Uploads' && <UploadsList />}
@@ -172,6 +172,22 @@ function LangForm({ pr, save }: { pr: Profile; save: Save }) {
 }
 
 /** Who may chat with the AI on WhatsApp. The owner's own mobile is always allowed. */
+/** Top of the WhatsApp tab: is the phone linked? One button opens the QR window. */
+function WaLink() {
+  const t = useT();
+  const open = useStore(s => s.waOpen);
+  const [st, setSt] = useState<WAStatus | null>(null);
+  useEffect(() => { api.wa.status().then(setSt).catch(() => {}); }, [open]);
+  const on = st?.state === 'open';
+  return (
+    <section className="card set-card wa-link">
+      <div><strong>{on ? t('WhatsApp juda hua hai') : t('WhatsApp juda nahi hai')}</strong>
+        <p className="muted small">{on ? `${st?.me ?? ''} · ${t('PO isi number se supplier ko jaate hain.')}` : t('QR scan karke apna WhatsApp jodiye. Phir PO aur AI jawab isi number se.')}</p></div>
+      <button className="btn" onClick={() => useStore.setState({ waOpen: true })}>{on ? t('Dekho') : t('QR se jodo')}</button>
+    </section>
+  );
+}
+
 function WaForm({ pr, save }: { pr: Profile; save: Save }) {
   const t = useT();
   const [name, setName] = useState(''), [phone, setPhone] = useState(''), [role, setRole] = useState<'staff' | 'owner'>('staff');
@@ -188,6 +204,7 @@ function WaForm({ pr, save }: { pr: Profile; save: Save }) {
   };
   return (
     <div className="set-stack">
+      <WaLink />
       <section className="card set-card">
         <div className="wa-ai-head">
           <MessageCircle size={28} />
@@ -217,7 +234,7 @@ function WaForm({ pr, save }: { pr: Profile; save: Save }) {
           <button className="btn primary" onClick={add}>{t('Jodo')}</button>
         </div>
         {err && <p className="err small">{err}</p>}
-        <p className="muted small">{t('WhatsApp link hona chahiye (upar WhatsApp button se QR scan).')} {t('Bolo: "Raju 9876543210 ko WhatsApp AI mein jodo"')}</p>
+        <p className="muted small">{t('WhatsApp link hona chahiye (upar QR se jodiye).')} {t('Bolo: "Raju 9876543210 ko WhatsApp AI mein jodo"')}</p>
       </section>
       <TryChat pr={pr} />
     </div>

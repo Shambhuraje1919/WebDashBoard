@@ -40,7 +40,7 @@ const T: Record<string, Partial<Record<Lang, string>>> = {
   'Photo badlo': { hindi: 'फोटो बदलें', marathi: 'फोटो बदला' },
   'Photo hatao': { hindi: 'फोटो हटाएं', marathi: 'फोटो काढा' },
   'Bolo: "Mera UPI patilwines@ybl hai"': { hindi: 'बोलिए: "मेरा UPI patilwines@ybl है"', marathi: 'बोला: "माझा UPI patilwines@ybl आहे"' },
-  'WhatsApp AI': { hindi: 'व्हाट्सऐप AI', marathi: 'व्हॉट्सॲप AI' },
+  'WhatsApp': { hindi: 'व्हाट्सऐप', marathi: 'व्हॉट्सॲप' },
   'WhatsApp pe FreeDive se baat karo': { hindi: 'व्हाट्सऐप पर FreeDive से बात करें', marathi: 'व्हॉट्सॲपवर FreeDive शी बोला' },
   'Kaun baat kar sakta hai': { hindi: 'कौन बात कर सकता है', marathi: 'कोण बोलू शकतो' },
   Naam: { hindi: 'नाम', marathi: 'नाव' },

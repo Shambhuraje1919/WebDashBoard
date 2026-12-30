@@ -820,3 +820,7 @@ button.avatar { border: 0; cursor: pointer; }
 }
 
 .beta-note { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 10px; border-radius: var(--r-2); background: var(--brand-50); color: var(--brand); }
+
+/* Settings > WhatsApp: link status on top */
+.wa-link { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.wa-link .btn { flex: none; }

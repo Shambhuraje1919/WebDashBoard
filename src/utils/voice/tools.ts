@@ -619,7 +619,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
         const p = args?.page as keyof typeof PAGES;
         if (!PAGES[p]) return { ok: false, say: 'Kaunsa page: Record, Schemes, PO, Catalog ya Dukaan?' };
         // Dukaan tabs: aaj, stock, udhaar, scheme paisa, register, dukaan (license, dry days).
-        const SHOP_TABS = { today: 'Aaj', stock: 'Stock', udhaar: 'Udhaar', schememoney: 'Scheme paisa', register: 'Register', details: 'Dukaan' } as const;
+        const SHOP_TABS = { today: 'Aaj', stock: 'Stock', udhaar: 'Udhaar', schememoney: 'Scheme paisa', register: 'Register', details: 'License' } as const;
         const stab = SHOP_TABS[norm(args?.tab) as keyof typeof SHOP_TABS];
         if (p === 'shop' || stab) { await openShop(stab ?? useStore.getState().shopTab); return { ok: true, say: `Dukaan mein ${stab ?? useStore.getState().shopTab} khul gaya.` }; }
         if (args?.scheme) {
@@ -634,7 +634,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
           return { ok: true, say: `${sc.name} dikha diya.` };
         }
         // Catalog tab: "suppliers dikhao", "prices kholo".
-        const TABS = { products: 'Products', prices: 'Prices', shops: 'Shops', suppliers: 'Suppliers' } as const;
+        const TABS = { products: 'Products', prices: 'Prices', shops: 'Branches', suppliers: 'Suppliers' } as const;
         const tab = TABS[norm(args?.tab) as keyof typeof TABS];
         if (tab) {
           if (st.screen !== 'catalog') { await pointAt(find('.rail-item', 'Catalog')); st.go('catalog'); await new Promise(r => setTimeout(r, 120)); }

@@ -11,7 +11,7 @@ import { expiring, whenWord } from '../utils/alerts';
 import { pushUndo } from '../utils/voice/undo';
 import type { PO, Product } from '../domain/types';
 
-const TABS: ShopTab[] = ['Aaj', 'Stock', 'Udhaar', 'Scheme paisa', 'Register', 'Dukaan'];
+const TABS: ShopTab[] = ['Aaj', 'Stock', 'Udhaar', 'Scheme paisa', 'Register', 'License'];
 const fmt = (d?: string) => (d ? new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const casesWord = (n: number, cs: number) => {
   const c = Math.trunc(n / cs), l = n % cs;
@@ -34,7 +34,7 @@ export function Shop({ toast }: { toast: (m: string) => void }) {
       {tab === 'Udhaar' && <Udhaar toast={toast} />}
       {tab === 'Scheme paisa' && <SchemeMoney toast={toast} />}
       {tab === 'Register' && <Register />}
-      {tab === 'Dukaan' && <Details toast={toast} />}
+      {tab === 'License' && <Details toast={toast} />}
     </div>
   );
 }
