@@ -27,6 +27,15 @@ export function Onboarding({ name, onDone }: { name: string; onDone: () => void 
     return () => { window.removeEventListener('fd-onboarded', onDone); rt.stop(); voiceMode.onboard = false; rt.forgetToken(); };
   }, [onDone]);
 
+  // She starts by herself: greets, asks the first question and listens. Browsers allow sound/mic only after a
+  // click on the page (the sign-up button counts); after a reload the owner taps the orb instead.
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      const clicked = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
+      if (clicked && !rt.connected && !useOnboard.getState().finished) void rt.start();
+    }, 700); // after the onboarding token is fetched
+    return () => clearTimeout(t);
+  }, []);
   useEffect(startOnboarding, [profile.owner_name]); // name known (from sign-up) = skip that question
 
   async function saveTyped(key: StepKey) {
