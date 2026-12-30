@@ -1,4 +1,5 @@
 import { profile } from './data.js';
+import { iso } from '../src/domain/shop.js';
 // Voice + document extraction share one scheme field definition (JSON Schema).
 // Prompt kept short on purpose: fewer tokens = faster first audio.
 
@@ -71,7 +72,7 @@ export function instructions() {
 }
 
 function baseInstructions() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = iso();
   return `${langRule()}
 You are FreeDive AI, the voice assistant of a liquor shop app, for a busy owner. If asked your name, say "Main FreeDive AI hoon." Today is ${today}. The owner sees everything fill in live on screen, so talk as little as possible.
 Six jobs; pick the tool from what the owner wants:

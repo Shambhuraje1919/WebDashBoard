@@ -171,6 +171,9 @@ app.post('/api/wa/send-po', upload.single('file'), async (req, res) => {
   } catch (e: any) { res.status(502).json({ error: e.message }); }
 });
 
+// Unknown API address: a clear 404, not the website page.
+app.use('/api', (req, res) => res.status(404).json({ error: `No such API: ${req.method} ${req.originalUrl.split('?')[0]}` }));
+
 // Serve the built site when it exists (Render / production). In dev, Vite serves it on :5173.
 if (fs.existsSync('dist/index.html')) {
   app.use(express.static('dist'));

@@ -1,6 +1,6 @@
 // Shop book: stock ledger, udhaar (credit) book, scheme money owed by suppliers, excise register.
 // Pure functions shared by the browser (screens, voice) and the server. Stock is counted in bottles/cans.
-import type { Product, Price } from './types';
+import type { Product, Price, PO } from './types';
 
 export type MoveKind = 'open' | 'buy' | 'sale' | 'count';
 /** One stock change. units: + comes in, - goes out. 'count' = correction after a physical count. */
@@ -19,6 +19,25 @@ export interface Owed {
   amount_paise: number | null; free?: { qty: number; unit: string; product_id: string }; text?: string;
 }
 export interface ShopData { moves: Move[]; khata: KhataEntry[]; claims: ClaimPay[]; info: ShopInfo; owed: Owed[]; received: string[] }
+
+/**
+ * Stock rows for a PO's delivery: the ordered bottles plus the scheme's free goods
+ * (from the PO's saved copy). Web app and WhatsApp both use this.
+ */
+export function poDelivery(po: PO, date: string, productOf: (id: string) => Product | undefined): Omit<Move, 'id' | 'at'>[] {
+  const rows: Omit<Move, 'id' | 'at'>[] = po.lines.filter(l => l.product_id)
+    .map(l => ({ date, product_id: l.product_id, units: l.cases * l.case_size + l.loose, kind: 'buy' as const, po_id: po.id }));
+  const snap = po.snapshot as { lines?: { chosen?: { free?: { qty: number; unit: string; product_id: string } | null } | null; product?: { id: string } }[] } | undefined;
+  for (const l of snap?.lines ?? []) {
+    const f = l.chosen?.free;
+    if (!f?.qty) continue;
+    const pid = f.product_id === 'same' ? l.product?.id : f.product_id;
+    const p = pid ? productOf(pid) : undefined;
+    if (!p) continue;
+    rows.push({ date, product_id: p.id, units: f.unit === 'CASE' ? f.qty * (p.case_sizes[0] ?? 12) : f.qty, kind: 'buy', po_id: po.id, note: 'free' });
+  }
+  return rows;
+}
 
 export const iso = (d = new Date()) => {
   const z = new Date(d.getTime() - d.getTimezoneOffset() * 60_000); // local date, not UTC

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import mammoth from 'mammoth';
 import { SCHEME_FIELDS } from './voiceConfig.js';
+import { iso } from '../src/domain/shop.js';
 
 /** All text of a PDF with the current pdf.js (the old pdf-parse copy from 2018 failed on many new PDFs). */
 async function pdfText(buf: Buffer): Promise<string> {
@@ -38,7 +39,7 @@ const BOX_NOTE = `
 This is a photo. Also return "paper_box": [ymin, xmin, ymax, xmax] on a 0-1000 scale: the whole sheet of paper or document in the photo (all four edges, including margins), so the app can crop away the background. Leave paper_box out if the paper already fills the photo.`;
 
 function prompt() {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = iso();
   return `Extract ONE supplier scheme for a liquor shop from the document (it may be a phone photo of a printed or handwritten scheme letter, possibly tilted; read it carefully). Today is ${today}.
 name only if the document gives the scheme a real title (never a circular, letter or reference number; leave it out otherwise, the app names it).
 Return a JSON object using only keys from this JSON Schema, and only the details the document states (never guess; keep cases and bottles separate):

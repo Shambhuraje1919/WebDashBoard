@@ -3,7 +3,8 @@ import express from 'express';
 import { collection, kv } from './store.js';
 import { pos, products, suppliers } from './data.js';
 import { waSendText } from './whatsapp.js';
-import type { Move, KhataEntry, ClaimPay, ShopInfo, Owed } from '../src/domain/shop.js';
+import type { PO } from '../src/domain/types.js';
+import { iso, poDelivery, type Move, type KhataEntry, type ClaimPay, type ShopInfo, type Owed } from '../src/domain/shop.js';
 
 export const moves = collection<Move>('moves');
 export const khata = collection<KhataEntry>('khata');
@@ -14,6 +15,11 @@ const bad = (res: express.Response, error: string, code = 400) => res.status(cod
 const isDate = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const id8 = () => crypto.randomUUID().slice(0, 8);
 const now = () => new Date().toISOString();
+
+/** Stock moves for a PO's delivery: ordered bottles plus the scheme's free goods (web app and WhatsApp both use this). */
+export function poMoves(po: PO, date: string): Move[] {
+  return poDelivery(po, date, id => products.get(id)).map(r => ({ ...r, id: id8(), at: now() }));
+}
 
 /** Scheme benefits earned on saved POs, from each PO's saved copy (never recalculated). */
 function owedList(): Owed[] {
@@ -64,17 +70,7 @@ export function shopRoutes() {
     const po = pos.get(req.params.id);
     if (!po) return bad(res, 'PO nahi mila', 404);
     if (moves.all().some(m => m.po_id === po.id)) return bad(res, `PO ${po.no} ka maal pehle hi stock mein hai`, 409);
-    const date = isDate(req.body?.date) ? req.body.date : new Date().toISOString().slice(0, 10);
-    const rows: Move[] = po.lines.filter(l => l.product_id).map(l => ({ id: id8(), date, product_id: l.product_id, units: l.cases * l.case_size + l.loose, kind: 'buy', po_id: po.id, at: now() }));
-    const snap = po.snapshot as { lines?: { chosen?: { free?: { qty: number; unit: string; product_id: string } | null } | null; product?: { id: string; case_sizes: number[] } }[] } | undefined;
-    for (const l of snap?.lines ?? []) {
-      const f = l.chosen?.free;
-      if (!f?.qty) continue;
-      const pid = f.product_id === 'same' ? l.product?.id : f.product_id;
-      if (!pid || !products.get(pid)) continue;
-      const cs = products.get(pid)!.case_sizes[0] ?? 12;
-      rows.push({ id: id8(), date, product_id: pid, units: f.unit === 'CASE' ? f.qty * cs : f.qty, kind: 'buy', po_id: po.id, note: 'free', at: now() });
-    }
+    const rows = poMoves(po, isDate(req.body?.date) ? req.body.date : iso());
     moves.replace([...moves.all(), ...rows]);
     res.json({ rows });
   });
@@ -85,7 +81,7 @@ export function shopRoutes() {
     const amount = Math.round(Number(b.amount_paise));
     if (!String(b.name ?? '').trim() || !(amount > 0) || !['give', 'got'].includes(b.kind)) return bad(res, 'name, amount, kind needed');
     const phone = String(b.phone ?? '').replace(/\D/g, '').replace(/^0+/, '');
-    res.json(khata.insert({ ...(b.id ? { id: b.id } : {}), name: String(b.name).trim(), date: isDate(b.date) ? b.date : new Date().toISOString().slice(0, 10),
+    res.json(khata.insert({ ...(b.id ? { id: b.id } : {}), name: String(b.name).trim(), date: isDate(b.date) ? b.date : iso(),
       amount_paise: amount, kind: b.kind, ...(phone ? { phone: phone.length === 10 ? `91${phone}` : phone } : {}), ...(b.note ? { note: String(b.note) } : {}) }));
   });
   r.post('/khata/phone', (req, res) => {
@@ -104,7 +100,7 @@ export function shopRoutes() {
     const b = req.body ?? {};
     const amount = Math.round(Number(b.amount_paise));
     if (!suppliers.get(b.supplier_id) || !(amount > 0)) return bad(res, 'supplier and amount needed');
-    res.json(claims.insert({ ...(b.id ? { id: b.id } : {}), supplier_id: b.supplier_id, amount_paise: amount, date: isDate(b.date) ? b.date : new Date().toISOString().slice(0, 10), ...(b.note ? { note: String(b.note) } : {}) }));
+    res.json(claims.insert({ ...(b.id ? { id: b.id } : {}), supplier_id: b.supplier_id, amount_paise: amount, date: isDate(b.date) ? b.date : iso(), ...(b.note ? { note: String(b.note) } : {}) }));
   });
   r.delete('/claims/:id', (req, res) => { claims.remove(req.params.id); res.json({ ok: true }); });
 

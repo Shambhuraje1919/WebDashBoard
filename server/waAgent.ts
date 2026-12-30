@@ -3,7 +3,7 @@
 // so every change shows on open screens at once. Staff may only record sales, stock and deliveries.
 import fs from 'node:fs';
 import { products, prices, suppliers, schemes, pos, profile } from './data.js';
-import { moves, khata, claims, shopInfo } from './shop.js';
+import { moves, khata, claims, shopInfo, poMoves } from './shop.js';
 import { waReply, waTyping, waStatus, type Incoming } from './whatsapp.js';
 import { PRODUCT, toGemini } from './voiceConfig.js';
 import { matchProducts, whichProduct, notFound, type ProductDesc } from '../src/domain/draft.js';
@@ -113,7 +113,8 @@ async function runTool(name: string, a: any, u: WaUser): Promise<Out> {
         const po = a.po_no ? list.find(p => p.no === Number(a.po_no)) : list.find(p => !got.has(p.id));
         if (!po) return { ok: false, say: a.po_no ? `PO ${a.po_no} nahi mila.` : 'Koi PO baaki nahi.' };
         if (got.has(po.id)) return { ok: false, say: `PO ${po.no} ka maal pehle hi stock mein hai.` };
-        const made = addMoves(po.lines.filter(l => l.product_id).map(l => ({ date: iso(), product_id: l.product_id, units: l.cases * l.case_size + l.loose, kind: 'buy' as const, po_id: po.id })));
+        const made = poMoves(po, iso()); // ordered bottles + free goods, same as the app
+        moves.replace([...moves.all(), ...made]);
         pushUndo(who, `PO ${po.no} ka maal`, () => delMoves(made.map(m => m.id)));
         return { ok: true, say: `PO ${po.no} ka maal stock mein: ${made.reduce((s, m) => s + m.units, 0)} bottle.` };
       }

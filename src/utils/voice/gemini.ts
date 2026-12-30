@@ -6,13 +6,12 @@ import { useStore } from '../store';
 import { runTool } from './tools';
 import { rms, freq, type Driver, type VoiceSession } from './types';
 import { vlog, vlogFlush, vlogStart } from './log';
+import { clean } from './clean';
 
 const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
 const ECHO_RMS = 0.08;   // while the assistant talks, only louder (direct) speech gets through
 const BARGE_RMS = 0.12;  // this loud for ~3 chunks while she talks = the owner is interrupting
 
-/** Transcription sometimes comes back in a stray script; the audio itself is fine. Keep Latin text only. */
-const clean = (t: string) => t.replace(/<(\w+)>[\s\S]*?<\/\1>|<\/?\w+>/g, '').replace(/[^\p{Script=Latin}\p{N}\p{P}\p{Zs}₹]/gu, '').replace(/\s+/g, ' ').trim();
 
 export class GeminiVoice implements Driver {
   private session: Session | null = null;
