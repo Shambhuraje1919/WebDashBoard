@@ -1,8 +1,20 @@
 import fs from 'node:fs/promises';
 import mammoth from 'mammoth';
-// @ts-expect-error no types; deep import avoids pdf-parse's debug test-file read
-import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { SCHEME_FIELDS } from './voiceConfig.js';
+
+/** All text of a PDF with the current pdf.js (the old pdf-parse copy from 2018 failed on many new PDFs). */
+async function pdfText(buf: Buffer): Promise<string> {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = getDocument({ data: new Uint8Array(buf), verbosity: 0 });
+  try {
+    const doc = await task.promise, pages: string[] = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 30); i++) {
+      const c = await (await doc.getPage(i)).getTextContent();
+      pages.push(c.items.map(it => ('str' in it ? it.str + (it.hasEOL ? '\n' : ' ') : '')).join(''));
+    }
+    return pages.join('\n\n');
+  } finally { await task.destroy(); }
+}
 
 const IMAGE: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
 
@@ -12,7 +24,9 @@ async function readDoc(file: string, name: string): Promise<{ text: string } | {
   const ext = name.toLowerCase().split('.').pop() ?? '';
   if (IMAGE[ext]) return { mime: IMAGE[ext], data: buf };
   if (ext === 'pdf') {
-    const text = ((await pdfParse(buf)).text as string) ?? '';
+    // A broken PDF that even pdf.js cannot read: let the AI read the file itself.
+    let text = '';
+    try { text = await pdfText(buf); } catch (e) { console.warn('pdf text read failed, sending the PDF itself:', (e as Error).message); }
     return text.replace(/\s+/g, '').length > 40 ? { text } : { mime: 'application/pdf', data: buf };
   }
   if (ext === 'docx') return { text: (await mammoth.extractRawText({ buffer: buf })).value };
