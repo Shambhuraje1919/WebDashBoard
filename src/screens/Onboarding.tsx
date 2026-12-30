@@ -5,6 +5,7 @@ import { rt } from '../utils/realtime';
 import { api } from '../utils/api';
 import { useStore } from '../utils/store';
 import { voiceMode } from '../utils/voice/mode';
+import { audioReady } from '../utils/audioUnlock';
 import { useOnboard, currentQuestion, finishOnboarding, startOnboarding } from '../utils/onboard';
 import { STEPS, nextStep, checkValue, type StepKey } from '../domain/onboard';
 
@@ -31,8 +32,7 @@ export function Onboarding({ name, onDone }: { name: string; onDone: () => void 
   // click on the page (the sign-up button counts); after a reload the owner taps the orb instead.
   useEffect(() => {
     const t = window.setTimeout(() => {
-      const clicked = (navigator as Navigator & { userActivation?: { hasBeenActive: boolean } }).userActivation?.hasBeenActive ?? true;
-      if (clicked && !rt.connected && !useOnboard.getState().finished) void rt.start();
+      if (audioReady() && !rt.connected && !useOnboard.getState().finished) void rt.start();
     }, 700); // after the onboarding token is fetched
     return () => clearTimeout(t);
   }, []);
@@ -45,7 +45,13 @@ export function Onboarding({ name, onDone }: { name: string; onDone: () => void 
     if ('error' in r) { setErr(r.error); return; }
     setErr(null);
     useStore.setState({ profile: await api.profile.set({ [key]: r.value, ...(key === 'phone' ? { whatsapp: r.value } : {}) }) });
-    if (!done.includes(key)) useOnboard.setState({ done: [...done, key], say: '' });
+    const nd = done.includes(key) ? done : [...done, key];
+    useOnboard.setState({ done: nd, say: '' });
+    // Typed the field she is asking about: she says so and asks the next question (not the old one again).
+    if (rt.connected && step?.key === key) {
+      const nx = nextStep(nd);
+      rt.note(`Say exactly: "Likh liya. ${nx ? nx.q : 'Sab bhar gaya! Ab Ho gaya dabaiye.'}"`);
+    }
   }
 
   const shown = say || currentQuestion();

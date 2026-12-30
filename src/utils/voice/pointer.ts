@@ -49,7 +49,7 @@ function ripple() {
   document.body.appendChild(r);
   setTimeout(() => r.remove(), 600);
   el?.classList.add('press'); setTimeout(() => el?.classList.remove('press'), 160);
-  sfx.key();
+  sfx.tap();
 }
 
 const later = () => { clearTimeout(hideT); hideT = window.setTimeout(() => el?.classList.remove('on'), 2200); };

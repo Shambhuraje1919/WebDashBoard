@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, FlaskConical, Zap } from 'lucide-react';
 import { auth, type User } from '../utils/api';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { unlockAudio } from '../utils/audioUnlock';
 
 type Cfg = { demo: boolean; demo_until?: string; signup?: boolean; beta?: boolean };
 const day = (d?: string) => (d ? new Date(d + 'T12:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '');
@@ -27,6 +28,7 @@ export function Login({ onIn }: { onIn: (u: User) => void }) {
   }, []);
 
   async function run(fn: () => Promise<{ user: User }>) {
+    unlockAudio(); // inside the click: onboarding can then speak and listen without another tap
     setBusy(true); setError(null);
     try { onIn((await fn()).user); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }

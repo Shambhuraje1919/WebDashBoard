@@ -64,7 +64,10 @@ export const sfx = {
   done: () => play(() => { note(1047, 0, 0.14, 0.03); note(1568, 0.06, 0.22, 0.022); }),     // something was filled / saved
   error: () => play(() => note(294, 0, 0.3, 0.04, 'triangle')),
   shutter: () => play(() => { click(0.12); setTimeout(() => { try { click(0.09); } catch { /* */ } }, 80); }), // camera
-  key: () => play(() => { const n = performance.now(); if (n - lastKey > 38) { lastKey = n; click(); } }),
+  // Typing: one soft key tap per letter (loud enough to hear, still well under her voice).
+  key: () => play(() => { const n = performance.now(); if (n - lastKey > 38) { lastKey = n; click(0.07); } }),
+  // Voice cursor clicking a button: a mouse click, press then release.
+  tap: () => play(() => { click(0.13); setTimeout(() => { try { click(0.07); } catch { /* */ } }, 55); }),
 };
 
 /** Sounds that follow the voice state; call once at app start. */

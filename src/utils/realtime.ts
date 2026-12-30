@@ -5,6 +5,7 @@ import { OpenAIVoice } from './voice/openai';
 import { GeminiVoice } from './voice/gemini';
 import type { Driver, VoiceSession } from './voice/types';
 import { vlog } from './voice/log';
+import { takeAudioContext } from './audioUnlock';
 
 class Realtime {
   private driver: Driver | null = null;
@@ -39,7 +40,7 @@ class Realtime {
     st.setError(null);
     st.setVoice('connecting');
     // Must happen synchronously inside the tap (iOS Safari audio unlock).
-    this.ctx = new AudioContext();
+    this.ctx = takeAudioContext(); // unlocked by the sign-in click when there was one
     const resumed = this.ctx.resume();
     try {
       this.prefetch();

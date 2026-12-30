@@ -1,10 +1,10 @@
 /* Mirrors DSA-Web tokens (design.md §4). Replace with DSA-Web's tokens.css when merging. */
 :root {
-  --canvas: #F5F5F5;
-  --surface: #FFFFFF;
+  --canvas: #FAF1F4; /* light theme: a soft pink white, not plain grey-white */
+  --surface: #FFF9FA;
   --text: #191919;
   --text-muted: #6B6B6B;
-  --border: #E8E8E8;
+  --border: #EEDFE4;
 
   --brand-50: #EFF4FF;
   --brand-100: #DBE6FE;

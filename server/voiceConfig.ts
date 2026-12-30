@@ -315,9 +315,10 @@ export function geminiLiveConfig(handle?: string, mode: 'app' | 'onboard' = 'app
     speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: profile.get().voice || process.env.GEMINI_VOICE || 'Aoede' } } },
     realtimeInputConfig: {
       automaticActivityDetection: {
-        // LOW start: shop noise / TV is not taken as the owner speaking. 700 ms + LOW end: a short pause
-        // mid-sentence ("Catalog... open karo") no longer cuts the owner off and runs half a command.
-        startOfSpeechSensitivity: 'START_SENSITIVITY_LOW',
+        // HIGH start: a normal laptop / phone mic must be heard (LOW missed the owner's voice entirely).
+        // 700 ms + LOW end: a short pause mid-sentence ("Catalog... open karo") no longer cuts the owner off;
+        // noise taken as speech is handled by the "unclear words -> ask again" prompt rule.
+        startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH',
         endOfSpeechSensitivity: 'END_SENSITIVITY_LOW',
         prefixPaddingMs: 200,
         silenceDurationMs: 700,
