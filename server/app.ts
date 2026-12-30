@@ -1,3 +1,4 @@
+import { cloudPush } from './cloud.js';
 import 'dotenv/config';
 import express from 'express';
 import multer from 'multer';
@@ -65,6 +66,10 @@ app.post('/api/voice/session', async (req, res) => {
 app.post('/api/voice/turn', async (req, res) => {
   const contents = Array.isArray(req.body?.contents) ? req.body.contents.slice(-40) : [];
   if (!contents.length) return res.status(400).json({ error: 'contents required' });
+  // A staff login speaks: she greets them by their own name and knows owner decisions are not theirs.
+  // Sent as the first message (not in the system prompt) so the cached prompt stays the same for everyone.
+  const me = (req as any).user;
+  if (me?.role === 'Staff') contents.unshift({ role: 'user', parts: [{ text: `(Context, not spoken: the person talking is ${me.name}, a STAFF member of this shop, not the owner. Call them "${me.name} ji", never by the owner's name. Staff can do sales, stock, deliveries, udhaar and look things up; settings, schemes, prices, POs, WhatsApp and staff are owner-only: say "Ye sirf maalik kar sakte hain.")` }] }, { role: 'model', parts: [{ text: 'Theek hai.' }] });
   // Audio only as short clips of the owner speaking (wav/webm/ogg/mp4).
   const audioOk = contents.every((c: any) => (c?.parts ?? []).every((p: any) => !p?.inlineData || /^audio\/(wav|webm|ogg|mp4|mpeg)/.test(p.inlineData.mimeType ?? '')));
   if (!audioOk) return res.status(400).json({ error: 'only audio clips allowed' });
@@ -104,12 +109,31 @@ app.get('/api/events', (req, res) => {
   req.on('close', () => { clearInterval(ping); changes.off('change', on); });
 });
 
+// Render's disk is wiped on every deploy: the last 500 voice-log lines also go to the cloud (as one document,
+// at most every 20 s) and come back at start, so a conversation before a deploy can still be read.
+const LOG_TAIL = 'data/voice-log-tail.json';
+let tailTimer: NodeJS.Timeout | null = null;
+function keepVoiceLog() {
+  tailTimer ??= setTimeout(() => {
+    tailTimer = null;
+    fs.readFile('data/voice-log.jsonl', 'utf8', (err, txt) => {
+      if (err) return;
+      const rows = txt.split('\n').filter(Boolean).slice(-500);
+      const json = JSON.stringify(rows);
+      fs.writeFile(LOG_TAIL, json, () => cloudPush(LOG_TAIL, json));
+    });
+  }, 20_000);
+}
+if (!fs.existsSync('data/voice-log.jsonl') && fs.existsSync(LOG_TAIL)) {
+  try { const rows: string[] = JSON.parse(fs.readFileSync(LOG_TAIL, 'utf8')); fs.writeFileSync('data/voice-log.jsonl', rows.join('\n') + (rows.length ? '\n' : '')); } catch { /* bad tail: start fresh */ }
+}
+
 // Voice conversation log from the browser: printed (shows in Render's Logs tab) and kept in data/voice-log.jsonl.
 app.post('/api/voice/log', (req, res) => {
   const events = Array.isArray(req.body?.events) ? req.body.events.slice(0, 200) : [];
   const lines = events.map((e: unknown) => JSON.stringify(e).slice(0, 2000));
   for (const l of lines) console.log('[voice]', l);
-  if (lines.length) fs.appendFile('data/voice-log.jsonl', lines.join('\n') + '\n', () => {});
+  if (lines.length) fs.appendFile('data/voice-log.jsonl', lines.join('\n') + '\n', () => { keepVoiceLog(); });
   res.json({ ok: true });
 });
 // Read it back (signed in): newest last. ?last=200 (max 2000), ?call=<id> for one conversation, ?q=<text> to filter.

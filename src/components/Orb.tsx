@@ -6,7 +6,7 @@ import { useStore, type VoiceState } from '../utils/store';
 import { sfxOn, setSfx } from '../utils/voice/sfx';
 
 const LABEL: Record<VoiceState, string> = {
-  off: 'Tap to talk', connecting: 'Connecting…', idle: 'Boliye, sun raha hoon', listening: 'Sun raha hoon…',
+  off: 'Tap to talk', connecting: 'Connecting…', idle: 'Boliye, sun rahi hoon', listening: 'Sun rahi hoon…',
   thinking: 'Samajh raha hoon…', speaking: 'Bol raha hoon…', error: 'Tap to retry',
 };
 
