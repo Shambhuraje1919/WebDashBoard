@@ -9,7 +9,7 @@ export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking
 export interface Line { who: 'you' | 'ai'; text: string }
 export type CatalogData = Catalog & { settings: Settings; targets: Record<string, number> };
 export type Screen = 'create' | 'schemes' | 'po' | 'catalog' | 'shop' | 'settings';
-export type SettingsTab = 'Profile' | 'WhatsApp' | 'Orb' | 'Bhasha' | 'Uploads';
+export type SettingsTab = 'Profile' | 'WhatsApp' | 'Orb' | 'Bhasha' | 'Uploads' | 'Staff';
 export type ShopTab = 'Aaj' | 'Stock' | 'Udhaar' | 'Scheme paisa' | 'Register' | 'License';
 
 /** The PO being written. Kept here (not in the page) so voice can fill it from anywhere. */
@@ -33,6 +33,7 @@ interface S {
   share: ShareReq | null;
   camera: 'off' | 'on' | 'reading';
   waOpen: boolean; // WhatsApp connect window
+  role: string; // signed-in user's role: Owner or Staff
   catalogTab: 'Products' | 'Prices' | 'Branches' | 'Suppliers';
   shop: ShopData | null; // stock, udhaar, scheme money (Dukaan page)
   profile: Profile; // owner name, language, orb look (Settings)
@@ -83,6 +84,7 @@ export const useStore = create<S>(set => ({
   viewDoc: null,
   call: null,
   catalogTab: 'Products',
+  role: 'Owner',
   shop: null,
   profile: DEFAULT_PROFILE,
   settingsTab: 'Profile',

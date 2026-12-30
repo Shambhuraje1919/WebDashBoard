@@ -56,6 +56,7 @@ export async function shopTool(name: string, a: any): Promise<Result | null> {
     case 'cheapest_supplier': return cheapest(a);
     case 'shop_info': return shopInfo(a);
     case 'settings': return settingsTool(a);
+    case 'staff': return staffTool(a);
     case 'show_register': {
       const date = a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : iso();
       useStore.setState({ registerDate: date });
@@ -340,6 +341,37 @@ async function shopInfo(a: { action?: string; date?: string; license_no?: string
 }
 
 // ---------- settings: profile, orb look, language, voice ----------
+/** "Raju ko staff mein jodo, password ...", "Raju ko staff se hatao", "staff kaun kaun hai". Owner only. */
+async function staffTool(a: { action?: string; name?: string; username?: string; password?: string }): Promise<Result> {
+  const st = useStore.getState();
+  if (st.screen !== 'settings') { await pointAt(find('.rail-item', 'Settings')); st.go('settings'); await new Promise(r => setTimeout(r, 150)); }
+  if (useStore.getState().settingsTab !== 'Staff') await pointAt(find('[role="tab"]', 'Staff'));
+  useStore.setState({ settingsTab: 'Staff' });
+  const { auth } = await import('../api');
+  const list = await auth.staff();
+  const who = (n?: string) => { const v = norm(n); return v ? list.filter(s => norm(s.name).includes(v) || s.username === v.replace(/\s+/g, '')) : []; };
+  const done = (l: typeof list) => { window.dispatchEvent(new Event('staff-changed')); return l; };
+  switch (a.action) {
+    case 'add': {
+      const name = (a.name ?? '').trim();
+      const username = (a.username || name).toLowerCase().replace(/\s+/g, '');
+      if (!name) return { ok: false, say: 'Staff ka naam boliye.' };
+      if (!a.password || a.password.length < 6) return { ok: false, say: `${name} ka password boliye, kam se kam 6 akshar.` };
+      done(await auth.addStaff({ name, username, password: a.password }));
+      return { ok: true, say: `${name} ko staff mein jod diya. Username ${username}. Woh mobile app se sign in karenge.` };
+    }
+    case 'remove': {
+      const m = who(a.name || a.username);
+      if (!m.length) return { ok: false, say: `${a.name || a.username || 'Ye'} staff list mein nahi hai.` };
+      if (m.length > 1) return { ok: false, say: `Kaunsa: ${m.map(s => s.name).join(', ')}?` };
+      done(await auth.removeStaff(m[0].username));
+      return { ok: true, say: `${m[0].name} ko staff se hata diya.` };
+    }
+    default:
+      return { ok: true, say: list.length ? `${list.length} staff: ${list.map(s => s.name).join(', ')}.` : 'Abhi koi staff nahi hai. Naam aur password boliye, jod deti hoon.' };
+  }
+}
+
 export async function settingsTool(a: { action?: string; value?: string; phone?: string; role?: string }): Promise<Result> {
   const { LANGS, ORB_COLORS, VOICES } = await import('../../domain/profile');
   const st = useStore.getState(), pr = st.profile;

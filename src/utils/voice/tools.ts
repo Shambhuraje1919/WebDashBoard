@@ -512,6 +512,9 @@ function catalogStats(a: { brand?: string; category?: string; about?: 'suppliers
   return { ok: true, say: `Catalog mein ${n(list.length)} products, ${n(brands)} brands. ${top}. ${n(p)} ka rate hai. ${c.suppliers.length} suppliers, ${c.shops.length} shops.` };
 }
 
+const OWNER_TOOLS = new Set(['settings', 'staff', 'whatsapp_connect', 'update_scheme', 'save_scheme', 'change_scheme', 'update_catalog', 'delete_rows', 'update_po', 'save_po', 'po_action']);
+const OWNER_SAY = 'Ye sirf maalik kar sakte hain.';
+
 // These shift whole rows; the typing effect would chase every moved cell and scroll the sheet away.
 const MOVES_ROWS = new Set(['delete_rows', 'undo', 'change_page', 'search_page', 'change_scheme']);
 
@@ -530,6 +533,8 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
   const before = snapshot(useStore.getState().screen);
   const act = ACTIVITY[name === 'update_catalog' && args?.action === 'set_price' ? 'set_price' : name];
   if (act) useStore.setState({ activity: act });
+  // Staff logins: owner decisions answer at once (the server refuses them too).
+  if (useStore.getState().role === 'Staff' && OWNER_TOOLS.has(name)) { lastCall.say = OWNER_SAY; return { ok: false, say: OWNER_SAY }; }
   const r = await runToolInner(name, args, onSave);
   lastCall.say = r.say ?? '';
   if (r.ok) sfx.done();

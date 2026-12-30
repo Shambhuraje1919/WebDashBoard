@@ -6,6 +6,7 @@ import type { Profile } from '../domain/profile';
 import { voiceMode } from './voice/mode';
 
 export interface WAStatus { state: 'off' | 'connecting' | 'qr' | 'open'; qr: string | null; me: string | null }
+export interface StaffRow { username: string; name: string; created: string }
 export interface User { username: string; name: string; role: string; onboarded?: boolean; beta?: boolean }
 
 // Cookie is primary; the Bearer token is a fallback for embedded browsers (editor preview,
@@ -40,6 +41,9 @@ export const auth = {
   beta: (name: string) => post('/api/auth/beta', { name }).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
   signup: (b: { name: string; username: string; password: string; code: string }) => post('/api/auth/signup', b).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
   onboarded: () => post('/api/auth/onboarded').then(r => j(r)),
+  staff: () => req('/api/auth/staff').then(r => j<StaffRow[]>(r)),
+  addStaff: (b: { name: string; username: string; password: string }) => post('/api/auth/staff', b).then(r => j<StaffRow[]>(r)),
+  removeStaff: (username: string) => req(`/api/auth/staff/${encodeURIComponent(username)}`, { method: 'DELETE' }).then(r => j<StaffRow[]>(r)),
   me: () => req('/api/auth/me').then(r => j<User>(r)),
   login: (username: string, password: string) => post('/api/auth/login', { username, password }).then(r => j<{ user: User; token: string }>(r)).then(signedIn),
   demo: () => post('/api/auth/demo').then(r => j<{ user: User; token: string }>(r)).then(signedIn),

@@ -2,17 +2,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Camera, Trash2, MessageCircle } from 'lucide-react';
 import { useStore, type SettingsTab } from '../utils/store';
-import { api, refreshProfile, type UploadRow, type WAStatus } from '../utils/api';
+import { api, auth, refreshProfile, type UploadRow, type WAStatus , type StaffRow } from '../utils/api';
 import { useT } from '../utils/i18n';
 import { LANGS, ORB_COLORS, VOICES, SHOP_TYPES, LICENSE_TYPES, STATES, type Profile } from '../domain/profile';
 import { Orb } from '../components/Orb';
 
-const TABS: SettingsTab[] = ['Profile', 'WhatsApp', 'Orb', 'Bhasha', 'Uploads'];
+const TABS: SettingsTab[] = ['Profile', 'WhatsApp', 'Orb', 'Bhasha', 'Uploads', 'Staff'];
 
 export function Settings({ toast }: { toast: (m: string) => void }) {
   const t = useT();
   const tab = useStore(s => s.settingsTab);
   const pr = useStore(s => s.profile);
+  const owner = useStore(s => s.role) === 'Owner';
   useEffect(() => { refreshProfile().catch(() => {}); }, []);
   const save = async (p: Parameters<typeof api.profile.set>[0], msg = true) => {
     useStore.setState({ profile: await api.profile.set(p) });
@@ -21,12 +22,13 @@ export function Settings({ toast }: { toast: (m: string) => void }) {
   return (
     <div className="settings">
       <nav className="sheet-tabs" role="tablist">
-        {TABS.map(x => <button key={x} data-label={x} role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => useStore.setState({ settingsTab: x })}>{t(x)}</button>)}
+        {TABS.filter(x => owner || x !== 'Staff').map(x => <button key={x} data-label={x} role="tab" aria-selected={tab === x} className={tab === x ? 'on' : ''} onClick={() => useStore.setState({ settingsTab: x })}>{t(x)}</button>)}
       </nav>
       {tab === 'Profile' && <ProfileForm pr={pr} save={save} />}
       {tab === 'WhatsApp' && <WaForm pr={pr} save={save} />}
       {tab === 'Orb' && <OrbForm pr={pr} save={save} />}
       {tab === 'Bhasha' && <LangForm pr={pr} save={save} />}
+      {tab === 'Staff' && owner && <StaffForm toast={toast} />}
       {tab === 'Uploads' && <UploadsList />}
     </div>
   );
@@ -173,6 +175,52 @@ function LangForm({ pr, save }: { pr: Profile; save: Save }) {
 
 /** Who may chat with the AI on WhatsApp. The owner's own mobile is always allowed. */
 /** Top of the WhatsApp tab: is the phone linked? One button opens the QR window. */
+/** Owner only: employees who use the mobile app (sales, stock, deliveries, udhaar). */
+function StaffForm({ toast }: { toast: (m: string) => void }) {
+  const t = useT();
+  const [list, setList] = useState<StaffRow[] | null>(null);
+  const [name, setName] = useState(''), [username, setUsername] = useState(''), [password, setPassword] = useState('');
+  const [err, setErr] = useState('');
+  const refresh = () => auth.staff().then(setList).catch(e => setErr(e.message));
+  useEffect(() => { refresh(); const f = () => refresh(); window.addEventListener('staff-changed', f); return () => window.removeEventListener('staff-changed', f); }, []);
+  const add = async () => {
+    setErr('');
+    try { setList(await auth.addStaff({ name, username, password })); toast(t('Staff jud gaya')); setName(''); setUsername(''); setPassword(''); }
+    catch (e) { setErr((e as Error).message); }
+  };
+  const remove = async (s: StaffRow) => {
+    if (!confirm(`${s.name} (${s.username}) ko hata dein? Woh turant sign out ho jayenge.`)) return;
+    try { setList(await auth.removeStaff(s.username)); toast(t('Staff hata diya')); } catch (e) { setErr((e as Error).message); }
+  };
+  return (
+    <div className="set-stack">
+      <section className="card set-card">
+        <h3 className="set-h">{t('Staff')}</h3>
+        <p className="muted small">{t('Staff sirf mobile app chalate hain: bikri, stock, maal aana, udhaar. Settings, scheme, rate, delete aur WhatsApp sirf aap.')}</p>
+        {list === null ? <p className="muted small">Loading…</p> : !list.length ? <p className="muted small">{t('Abhi koi staff nahi.')}</p> : (
+          <ul className="staff-list">
+            {list.map(s => (
+              <li key={s.username}><div><strong>{s.name}</strong><span className="muted small"> · {s.username}</span></div>
+                <button className="icon-btn" aria-label={`Remove ${s.name}`} title={t('Hatao')} onClick={() => remove(s)}><Trash2 size={16} /></button></li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <section className="card set-card">
+        <h3 className="set-h">{t('Naya staff')}</h3>
+        <div className="staff-form">
+          <input className="input" placeholder={t('Naam')} value={name} onChange={e => setName(e.target.value)} aria-label="Staff name" />
+          <input className="input" placeholder={t('Username (ya mobile number)')} value={username} autoCapitalize="none" onChange={e => setUsername(e.target.value)} aria-label="Staff username" />
+          <input className="input" placeholder={t('Password (6+ akshar)')} type="password" value={password} onChange={e => setPassword(e.target.value)} aria-label="Staff password" />
+          <button className="btn primary" onClick={add} disabled={!name.trim() || !username.trim() || password.length < 6}>{t('Staff jodo')}</button>
+        </div>
+        {err && <p className="err small">{err}</p>}
+        <p className="muted small">{t('Bolo: "Raju ko staff mein jodo, username raju, password raju123"')}</p>
+      </section>
+    </div>
+  );
+}
+
 function WaLink() {
   const t = useT();
   const open = useStore(s => s.waOpen);

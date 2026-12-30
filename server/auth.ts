@@ -96,12 +96,26 @@ export function betaProfile(req: Request): Profile | null {
 }
 export function setBetaProfile(req: Request, p: Profile) { const t = cookieToken(req); if (t) betaProfiles.set(t, p); }
 
-/** 401 for every /api route except /api/auth/*. */
+// ---------- Staff: employees use the mobile app for daily work; owner decisions stay with the owner ----------
+export const OWNER_ONLY = 'Ye sirf maalik kar sakte hain.';
+// Changes a staff login may make (everything else that writes is owner-only): sales and stock moves,
+// receiving a delivery, udhaar entries, and the mobile voice (not Gemini Live, the costly website voice).
+const STAFF_WRITE = [/^\/voice\/turn$/, /^\/voice\/log$/, /^\/shop\/moves$/, /^\/shop\/receive-po\/[^/]+$/, /^\/shop\/khata$/, /^\/shop\/khata\/phone$/];
+// Private pages a staff login may not read.
+const STAFF_NO_READ = [/^\/voice\/log$/, /^\/uploads\/log$/];
+export const isStaff = (u: { role?: string } | null | undefined) => u?.role === 'Staff';
+/** May this user call this /api path? (path without the /api prefix) */
+export function staffMay(method: string, path: string) {
+  return method === 'GET' || method === 'HEAD' ? !STAFF_NO_READ.some(r => r.test(path)) : STAFF_WRITE.some(r => r.test(path));
+}
+
+/** 401 for every /api route except /api/auth/*; 403 for owner-only work done by a staff login. */
 export function authMiddleware(req: Request, res: Response, next: NextFunction) {
   if (req.path.startsWith('/auth/')) return next();
   const u = currentUser(req);
   if (!u) return res.status(401).json({ error: 'Not signed in' });
   (req as any).user = u;
+  if (isStaff(u) && !staffMay(req.method, req.path)) return res.status(403).json({ error: OWNER_ONLY, owner_only: true });
   next();
 }
 
@@ -187,6 +201,43 @@ export function authRoutes(): Router {
     if (!demoEnabled()) return res.status(403).json({ error: 'Demo login is off' });
     const token = startSession(req, res, DEMO.username);
     res.json({ user: DEMO, token });
+  });
+
+  // Owner adds and removes staff logins. A removed staff member is signed out at once.
+  const ownerOf = (req: Request, res: Response) => {
+    const me = currentUser(req);
+    if (!me) { res.status(401).json({ error: 'Not signed in' }); return null; }
+    if (me.role !== 'Owner' || me.username === DEMO.username || me.username === BETA) { res.status(403).json({ error: me.role === 'Owner' ? 'Demo mein staff nahi jod sakte.' : OWNER_ONLY }); return null; }
+    return me;
+  };
+  const staffList = () => users.filter(u => u.role === 'Staff').map(u => ({ username: u.username, name: u.name, created: u.created ?? '' }));
+  r.get('/staff', (req, res) => { if (ownerOf(req, res)) res.json(staffList()); });
+  r.post('/staff', (req, res) => {
+    if (!ownerOf(req, res)) return;
+    const b = req.body || {};
+    const name = String(b.name ?? '').trim().slice(0, 60);
+    const username = String(b.username ?? '').trim().toLowerCase();
+    const password = String(b.password ?? '');
+    if (name.length < 2) return res.status(400).json({ error: 'Staff ka naam likhiye.' });
+    if (!/^[a-z0-9._@-]{3,40}$/.test(username) || username === DEMO.username || username === BETA) return res.status(400).json({ error: 'Username 3-40 akshar: a-z, 0-9, . _ @ - (ya mobile number).' });
+    if (users.some(u => u.username === username)) return res.status(409).json({ error: `Username ${username} pehle se hai.` });
+    if (password.length < 6) return res.status(400).json({ error: 'Password kam se kam 6 akshar ka.' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    users.push({ username, name, role: 'Staff', salt, hash: hashPw(password, salt), onboarded: true, created: new Date().toISOString() });
+    save(USERS, users);
+    res.json(staffList());
+  });
+  r.delete('/staff/:username', (req, res) => {
+    if (!ownerOf(req, res)) return;
+    const name = String(req.params.username).toLowerCase();
+    const u = users.find(x => x.username === name && x.role === 'Staff');
+    if (!u) return res.status(404).json({ error: 'Ye staff nahi mila.' });
+    users = users.filter(x => x !== u);
+    save(USERS, users);
+    let out = false;
+    for (const [k, s] of Object.entries(sessions)) if (s.username === u.username) { delete sessions[k]; out = true; }
+    if (out) save(SESSIONS, sessions);
+    res.json(staffList());
   });
 
   r.post('/logout', (req, res) => {

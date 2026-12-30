@@ -824,3 +824,10 @@ button.avatar { border: 0; cursor: pointer; }
 /* Settings > WhatsApp: link status on top */
 .wa-link { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
 .wa-link .btn { flex: none; }
+
+/* Settings > Staff */
+.staff-list { list-style: none; margin: var(--s-3) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.staff-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md, 10px); }
+.staff-form { display: grid; gap: var(--s-3); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin-top: var(--s-3); }
+.staff-only { min-height: 100dvh; display: grid; place-items: center; padding: var(--s-6); text-align: center; }
+.staff-only .card { max-width: 420px; display: flex; flex-direction: column; gap: var(--s-4); padding: var(--s-6); }

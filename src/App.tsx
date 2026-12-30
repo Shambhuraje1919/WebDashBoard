@@ -34,6 +34,8 @@ const NAV = [
   { id: 'settings' as Screen, label: 'Settings', title: 'Settings', icon: Gear },
 ];
 
+const MOBILE_URL = 'https://freedive-mobile.vercel.app';
+
 export default function App() {
   const [user, setUser] = useState<User | null | undefined>(undefined); // undefined = checking
   const screen = useStore(s => s.screen);
@@ -70,6 +72,8 @@ export default function App() {
     return stopLive;
   }, [user]);
 
+  useEffect(() => { useStore.setState({ role: user?.role ?? 'Owner' }); }, [user]);
+
   const onboarded = useCallback(() => setUser(u => (u ? { ...u, onboarded: true } : u)), []);
 
   async function signOut() {
@@ -81,6 +85,14 @@ export default function App() {
 
   if (user === undefined) return <div className="boot muted">Loading…</div>;
   if (!user) return <Login onIn={setUser} />;
+  if (user.role === 'Staff') return (
+    <div className="staff-only"><div className="card">
+      <h2>{t('Namaste')} {user.name}</h2>
+      <p className="muted">{t('Aap staff hain. Bikri, stock aur udhaar ke liye mobile app use kijiye.')}</p>
+      <a className="btn primary" href={MOBILE_URL}>{t('Mobile app kholo')}</a>
+      <button className="btn ghost" onClick={signOut}>Sign out</button>
+    </div></div>
+  );
   if (user.onboarded === false) return <Onboarding name={user.name} onDone={onboarded} />;
 
   return (
