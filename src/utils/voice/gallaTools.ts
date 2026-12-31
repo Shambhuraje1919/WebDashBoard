@@ -28,7 +28,7 @@ async function data(): Promise<GallaData> {
   return g && g.date === useStore.getState().gallaDate ? g : refreshGalla();
 }
 // The line names as the page shows them (the T on the Cash Book page).
-const LABEL: Record<Head, string> = { 1: 'Wholesale', 2: 'Counter', 3: 'Received', 4: 'Received', 5: 'Expense', 6: 'Card/Online', 7: 'O/S', 8: 'Cash' };
+const LABEL: Record<Head, string> = { 1: 'Wholesale', 2: 'Countersale', 3: 'Receipt', 4: 'Receipt', 5: 'Expense', 6: 'Card/Online', 7: 'O/S', 8: 'Cash' };
 /** Only when asked ("kitna hona chahiye / closing / extra?"): "Hona chahiye 26,614. 16,761 extra." No questions back. */
 function tail(g: GallaData) {
   const s = statement(g);

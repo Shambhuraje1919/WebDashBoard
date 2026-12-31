@@ -5,10 +5,11 @@
 // before it, so the page curls while it lifts and lies flat again when it lands.
 import { useEffect, useRef, type ReactNode } from 'react';
 
-export interface FlipSpec { id: number; dir: 1 | -1; dates: string[]; snap: HTMLElement; top: number; width: number; height: number; total: number }
+export interface FlipSpec { id: number; dir: 1 | -1; dates: string[]; snap: HTMLElement; top: number; left: number; width: number; height: number; total: number }
 
 const STRIPS = 12;
-const fmt = (d: string) => { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const fmt = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 // Strip i trails by a share of the curl that grows toward the outer edge (the free edge bends most).
 const SHARE = Array.from({ length: STRIPS }, (_, i) => (i ? i / ((STRIPS * (STRIPS - 1)) / 2) : 0));
@@ -79,13 +80,13 @@ export function PageFlip({ spec, onDone }: { spec: FlipSpec; onDone: () => void 
   };
   const blank = (d: string) => () => (
     <div className="gpaper">
-      <p className="shri redink">॥ श्री ॥</p>
       <div className="gleaf-date ink">{fmt(d)}</div>
+      <div className="gleaf-card" />
     </div>
   );
   const snapFace = () => <SnapSlice spec={spec} />;
   return (
-    <div ref={ref} className="gflip" style={{ top: spec.top, height: spec.height }} aria-hidden="true">
+    <div ref={ref} className="gflip" style={{ top: spec.top, left: spec.left, width: spec.width, height: spec.height }} aria-hidden="true">
       {spec.dir > 0
         ? <>
             {leaf('snap', 100, snapFace)}

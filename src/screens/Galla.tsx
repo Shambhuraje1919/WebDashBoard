@@ -1,8 +1,9 @@
 // Galla hisaab: the day's Receipt & Payment statement, laid out like the shop's paper register.
 // Tap a line (1-8) to see and add its entries below. Voice fills it all (galla tool in gallaTools.ts).
 import { Fragment, useEffect, useRef, useState } from 'react';
-import { Eye, FileDown, Lock, LockOpen, MoreVertical, Share2 } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Eye, FileDown, Lock, LockOpen, MoreVertical, Plus, Share2 } from 'lucide-react';
 import '../styles/galla.css';
+import '../styles/cashbook.css';
 import { useStore } from '../utils/store';
 import { api, refreshGalla, type SheetCell, type SheetData } from '../utils/api';
 import { pushUndo } from '../utils/voice/undo';
@@ -42,13 +43,13 @@ export function Galla({ toast }: { toast: (m: string) => void }) {
     const scroller = wrap.current.closest('.content') as HTMLElement | null;
     const wr = wrap.current.getBoundingClientRect(), sr = scroller?.getBoundingClientRect() ?? { top: 0, height: window.innerHeight };
     const top = Math.max(0, sr.top - wr.top);
-    const height = Math.min(book.offsetHeight - top, sr.height - Math.max(0, wr.top - sr.top));
-    setFlip({ id: Date.now(), dir: days > 0 ? 1 : -1, dates, snap: book.cloneNode(true) as HTMLElement, top, width: book.offsetWidth, height, total, minH: book.offsetHeight });
+    const height = sr.height - Math.max(0, wr.top - sr.top); // the whole visible screen, even if the new day is longer
+    setFlip({ id: Date.now(), dir: days > 0 ? 1 : -1, dates, snap: book.cloneNode(true) as HTMLElement, top, left: book.getBoundingClientRect().left - wr.left, width: book.offsetWidth, height, total, minH: book.offsetHeight });
   }), []);
 
   return (
     <div ref={wrap} className="gwrap" style={flip ? { minHeight: flip.minH } : undefined}>
-      {!g || g.date !== date ? <section className="galla" style={{ minHeight: flip?.minH }}><p className="shri" style={{ padding: 24 }}>Loading…</p></section> : <Book g={g} head={head} toast={toast} />}
+      {!g || g.date !== date ? <section className="galla gx flat" style={{ minHeight: flip?.minH }}><p className="gx-shri" style={{ padding: 24 }}>Loading…</p></section> : <Book g={g} head={head} toast={toast} />}
       {flip && <PageFlip key={flip.id} spec={flip} onDone={() => setFlip(f => (f?.id === flip.id ? null : f))} />}
       {preview && g && g.date === date && <Preview g={g} toast={toast} />}
     </div>
@@ -60,8 +61,8 @@ export function Galla({ toast }: { toast: (m: string) => void }) {
 type Line = { label: string; head: Head; heads: Head[]; tab?: boolean };
 const LEFT: Line[] = [
   { label: 'Wholesale', head: 1, heads: [1], tab: true },
-  { label: 'Counter', head: 2, heads: [2], tab: true },
-  { label: 'Received', head: 4, heads: [3, 4], tab: true }, // O/s receipts + Pukra
+  { label: 'Countersale', head: 2, heads: [2], tab: true },
+  { label: 'Receipt', head: 4, heads: [3, 4], tab: true }, // O/s receipts + Pukra
 ];
 const RIGHT: Line[] = [
   { label: 'Expense', head: 5, heads: [5], tab: true },
@@ -78,6 +79,9 @@ function ledger(g: GallaData) {
   const cash = (s.counted ?? s.closing) + amt([8]);
   return { s, amt, extra, short, cash, left: s.opening + s.receipts + extra, right: amt([5, 6, 7]) + cash + short };
 }
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 2026-12-31 → "31 Dec 2026" */
+const dayLabel = (d: string) => `${Number(d.slice(8, 10))} ${MON[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}`;
 const fmtDate = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
 const group = (h: Head): Head[] => (h === 3 || h === 4 ? [3, 4] : [h]);
 
@@ -111,7 +115,7 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
 
   const { amt, extra, short, cash, left, right } = ledger(g);
   const sel = head == null ? [] : group(head);
-  const v = (p: number) => (p ? inr(p) : '');
+  const v = (p: number) => (p ? inr(p) : '—');
   // A changed amount is written in letter by letter; a new date shows at once (the key resets it).
   const typed = (label: string, value: React.ReactNode) => (typeof value === 'string' ? <Typed key={g.date + label} text={value} /> : value);
   const cell = (label: string, value: React.ReactNode, onClick?: () => void, on = false, cls = '') => onClick
@@ -119,37 +123,44 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
     : <div className={`gx-r ${cls}`}><span>{label}</span><span className="hand">{typed(label, value)}</span></div>;
 
   return (
-    <section className="galla gx" aria-label="Cash book">
-      <p className="gx-shri redink" aria-hidden="true">॥ श्री ॥</p>
+    <section className="galla gx flat" aria-label="Cash book">
       <div className="gx-top">
-        <h1>Receipt &amp; Payment Statement</h1>
+        <div className="gx-title"><h1>Daily statement</h1></div>
         <div className="galla-date">
-          <button type="button" aria-label="Pichhla din" onClick={() => setDate(shift(date, -1))}>‹</button>
-          <input type="date" value={date} aria-label="Tarikh" onChange={e => setDate(e.target.value)} />
-          <button type="button" aria-label="Agla din" onClick={() => setDate(shift(date, 1))}>›</button>
+          <button type="button" aria-label="Pichhla din" onClick={() => setDate(shift(date, -1))}><ChevronLeft size={16} /></button>
+          <label className="gd-pick"><span>{dayLabel(date)}</span><CalendarDays size={13} aria-hidden="true" />
+            <input type="date" value={date} aria-label="Tarikh" onChange={e => setDate(e.target.value)} /></label>
+          <button type="button" aria-label="Agla din" onClick={() => setDate(shift(date, 1))}><ChevronRight size={16} /></button>
         </div>
         <details className="gx-more" onToggle={e => { if ((e.currentTarget as HTMLDetailsElement).open) prepXlsx(g).catch(() => {}); }}>
-          <summary aria-label="Is page ke options" title="Options"><MoreVertical size={20} /></summary>
+          <summary aria-label="Is page ke options" title="Options"><MoreVertical size={18} /></summary>
           <div className="gx-more-pop"><CashBookMenu toast={toast} /></div>
         </details>
-        {g.day.closed_at && <span className="gx-closed">Din band · {time(g.day.closed_at)}</span>}
       </div>
 
+      <div className="gx-hair" aria-hidden="true"><i /><b /><i /></div>
+
+      {/* Inward (money in) above Outward (money out and the cash); both totals match. */}
       <div className="gx-t">
         <div className="gx-side">
+          <p className="gx-sh"><span>Inward</span><span>Amount</span></p>
           <Opening s={s} onSave={v => saveDay({ opening_paise: v })} />
           {LEFT.map(l => <Fragment key={l.label}>{cell(l.label, v(amt(l.heads)), () => pick(l.head), sel.includes(l.head))}</Fragment>)}
           {cell('Extra', v(extra), undefined, false, extra ? 'ex' : '')}
           {cell('Total', inr(left), undefined, false, 'tot')}
         </div>
         <div className="gx-side">
+          <p className="gx-sh"><span>Outward</span><span>Amount</span></p>
           {RIGHT.map(l => <Fragment key={l.label}>{cell(l.label, v(amt(l.heads)), () => pick(l.head), sel.includes(l.head))}</Fragment>)}
           {cell('Cash', s.counted == null ? <span className="est" title="Abhi gina nahi: hisaab se hona chahiye">{inr(cash)}</span> : inr(cash), count, showCount)}
           {cell('Short', v(short), undefined, false, short ? 'sh' : '')}
+          {/* The cash left in the galla (counted, or what the book says); tomorrow opens with it. Shown, not added. */}
+          {cell('Closing Balance', inr(s.counted ?? s.closing), undefined, false, 'cl')}
           {cell('Total', inr(right), undefined, false, 'tot')}
         </div>
       </div>
 
+      <div className="gx-card">
       <div className={`gx-tabs${TABS.length > 4 ? ' many' : ''}`} role="tablist" style={{ '--n': Math.min(TABS.length, 4) } as React.CSSProperties}>
         {TABS.map((t, i) => (
           <button key={t.label} type="button" role="tab" aria-selected={sel.includes(t.head)} title={t.label} className={sel.includes(t.head) ? 'on' : ''}
@@ -160,6 +171,7 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
       </div>
 
       {showCount ? <div data-zone="N"><Count g={g} onSave={saveDay} /></div> : <div data-zone="E"><Detail g={g} head={head} toast={toast} /></div>}
+      </div>
 
 
     </section>
@@ -170,8 +182,8 @@ function Opening({ s, onSave }: { s: ReturnType<typeof statement>; onSave: (v: n
   const [edit, setEdit] = useState<string | null>(null);
   const done = () => { if (edit != null) { const v = edit.trim() ? paise(edit) : null; if (v == null || v >= 0) onSave(v); } setEdit(null); };
   return edit == null
-    ? <button type="button" className="gx-r tap" aria-label="Opening badlo" title={s.opening_auto ? 'Kal ka closing' : undefined} onClick={() => setEdit(String(s.opening / 100))}><span className="lnk">Opening</span><span className="hand">{inr(s.opening)}</span></button>
-    : <div className="gx-r"><span>Opening</span><span><input className="line amt" autoFocus inputMode="numeric" value={edit} aria-label="Opening cash" onChange={e => setEdit(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} /></span></div>;
+    ? <button type="button" className="gx-r tap" aria-label="Opening badlo" title={s.opening_auto ? 'Kal ka closing' : undefined} onClick={() => setEdit(String(s.opening / 100))}><span className="lnk">Opening Balance</span><span className="hand">{inr(s.opening)}</span></button>
+    : <div className="gx-r"><span>Opening Balance</span><span><input className="line amt" autoFocus inputMode="numeric" value={edit} aria-label="Opening cash" onChange={e => setEdit(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} /></span></div>;
 }
 
 /** Date | Particular | Amount: the picked line's entries (or all of today's), with a row to add one. */
@@ -216,7 +228,7 @@ function Detail({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m
       <div className="gx-dr hd"><span>Date</span><span>Particular{head != null && <small> · {head === 3 || head === 4 ? 'Received' : HEADS[head]}</small>}</span><span>Amount</span></div>
       {rows.map(e => (
         <div key={e.id} className="gx-dr">
-          <span className="hand">{e.date.slice(8, 10)}/{e.date.slice(5, 7)}</span>
+          <span className="dt">{dayLabel(e.date)}</span>
           <span className="hand"><Typed text={e.text} play={fresh(e.at)} />{e.by && <small className="by"> · {e.by}</small>}<button type="button" className="x" aria-label={`${e.text} hatao`} onClick={() => del(e.id)}>×</button></span>
           <span className="hand"><Typed text={inr(e.amount_paise)} play={fresh(e.at)} delay={e.text.length} /></span>
         </div>
@@ -224,9 +236,9 @@ function Detail({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m
       {!rows.length && <div className="gx-dr"><span /><span className="hint">{head == null ? 'Upar koi line ya 1–4 dabao, ya bolo' : 'Abhi koi entry nahi — bolo ya likho'}</span><span /></div>}
       {head != null && (
         <form className="gx-dr add" onSubmit={e => { e.preventDefault(); add(); }}>
-          <span>+</span>
+          <span />
           <span><input className="line" placeholder="kya (chai, Ashok advance…)" value={text} aria-label="Particular" onChange={e => setText(e.target.value)} /></span>
-          <span><input className="line amt" placeholder="₹" inputMode="numeric" value={amt} aria-label="Amount" onChange={e => setAmt(e.target.value)} /><button type="submit" className="x ok" aria-label="Jodo">✓</button></span>
+          <span><input className="line amt" placeholder="₹" inputMode="numeric" value={amt} aria-label="Amount" onChange={e => setAmt(e.target.value)} /><button type="submit" className="x ok" aria-label="Jodo"><Plus size={13} /></button></span>
         </form>
       )}
     </div>

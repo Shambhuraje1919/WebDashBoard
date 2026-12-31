@@ -9,7 +9,7 @@ import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
 import { captionTalking } from '../utils/voice/caption';
 
-type SpiritApi = { play(n: string): void; talk(env: number[], step?: number): void; stopTalk(): void; mood(n: 'happy' | 'concerned' | null, secs?: number): void; look?(x: number, y: number, ms?: number): void };
+type SpiritApi = { phrase?(text: string): void; play(n: string): void; talk(env: number[], step?: number): void; stopTalk(): void; mood(n: 'happy' | 'concerned' | null, secs?: number): void; look?(x: number, y: number, ms?: number): void };
 type SpiritWin = Window & { spirit?: SpiritApi; performance: Performance };
 
 const STEP = 0.05; // seconds per loudness value
@@ -44,6 +44,9 @@ function bestSlot() {
   return best;
 }
 
+// Ember (the robot, whole body) is the assistant; ?avatar=vrm brings back the old VRM girl (bust shot).
+const AVATAR = typeof location !== 'undefined' && new URLSearchParams(location.search).get('avatar') === 'vrm' ? 'vrm' : 'ember';
+
 export function SpiritHost() {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -52,7 +55,7 @@ export function SpiritHost() {
 
   // Load her after the page itself (she is big): after load, when the browser is idle.
   useEffect(() => {
-    const url = '/avatar/vrm.html?shot=bust';
+    const url = AVATAR === 'vrm' ? '/avatar/vrm.html?shot=bust' : '/avatar/ember.html?embed=1';
     const go = () => {
       const idle = (window as unknown as { requestIdleCallback?: (f: () => void, o?: object) => number }).requestIdleCallback;
       if (idle) idle(() => setSrc(url), { timeout: 3000 }); else setTimeout(() => setSrc(url), 1200);
@@ -117,6 +120,7 @@ export function SpiritHost() {
       if (st.lines.length !== lastLine) {
         lastLine = st.lines.length;
         const l = st.lines[st.lines.length - 1];
+        if (l?.who === 'ai' && !l.partial) s.phrase?.(l.text);
         if (l?.who === 'ai' && !l.partial) s.mood(SAD.test(l.text) ? 'concerned' : HAPPY.test(l.text) ? 'happy' : null, 6);
       }
       const v = st.voice;
@@ -148,7 +152,7 @@ export function SpiritHost() {
   }, [isReady]);
 
   return (
-    <div ref={box} className={`spirit-host${isReady ? ' ready' : ''}`} aria-hidden="true">
+    <div ref={box} className={`spirit-host ${AVATAR}${isReady ? ' ready' : ''}`} aria-hidden="true">
       {src && <iframe ref={frame} src={src} title="Spirit" tabIndex={-1} loading="eager" />}
     </div>
   );

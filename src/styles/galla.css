@@ -496,3 +496,29 @@
 .galla .typing .caret { display: inline-block; width: 2px; height: 1em; margin-left: 1px; vertical-align: -0.12em; background: currentColor; animation: gx-caret .5s steps(1) infinite; }
 @keyframes gx-caret { 50% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .galla .typing .caret { animation: none; } }
+
+/* Closing under the T, as A + B − C = Closing, then what tomorrow opens with. */
+.galla.gx .gx-close { padding: 8px 10px 6px; border-bottom: 3px solid var(--k); }
+.galla.gx .gx-abc { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1.1fr; align-items: end; gap: 0 4px; }
+.galla.gx .gx-abc > span { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.galla.gx .gx-abc small { font-size: 11px; opacity: .65; white-space: nowrap; }
+.galla.gx .gx-abc b { font-size: 16px; font-weight: 600; white-space: nowrap; }
+.galla.gx .gx-abc i { font-style: normal; font-size: 18px; font-weight: 700; padding-bottom: 1px; }
+.galla.gx .gx-abc .cl b { font-size: 19px; font-weight: 700; text-decoration: none; border-bottom: 3px double currentColor; }
+.galla.gx .gx-next { display: flex; align-items: stretch; gap: 8px; margin-top: 8px; }
+.galla.gx .gx-next .gx-r { flex: 1; border: 1px solid rgba(0,0,0,.25); border-radius: 4px; }
+.galla.gx .gx-next .tag { display: grid; place-items: center; padding: 0 12px; border-radius: 4px; font-weight: 700; font-size: 15px; border: 1.5px solid currentColor; opacity: .9; }
+.galla.gx .gx-next .ex { color: #1f6b3a; } .galla.gx .gx-next .sh { color: #a3262a; } .galla.gx .gx-next .ok { color: #555; }
+/* Opening (A) on its own line above the T; B and C headings on each side. */
+.galla.gx .gx-open { border-bottom: 3px solid var(--k); }
+.galla.gx .gx-open .gx-r { grid-template-columns: 1fr 1fr; }
+.galla.gx .gx-sh { margin: 0; padding: 6px 12px; font-weight: 700; font-size: 15px; border-bottom: 1.5px solid var(--k); background: rgba(0,0,0,.03); }
+.galla.gx .gx-r.blank { pointer-events: none; }
+/* A / B / C: a small red ink letter in a circle. */
+.galla.gx .abc { font-style: normal; display: inline-grid; place-items: center; width: 18px; height: 18px; margin-right: 6px; border: 1.5px solid #b3261e; border-radius: 50%; color: #b3261e; font: 700 11px/1 system-ui, sans-serif; vertical-align: 1px; }
+.galla.gx .gx-next .gx-r.ex .hand { color: #1f6b3a; } .galla.gx .gx-next .gx-r.sh .lnk, .galla.gx .gx-next .gx-r.sh .hand { color: #a3262a; }
+/* Extra / Short sits under C in the formula. */
+.galla.gx .gx-abc .gx-ex { grid-column: 5; margin-top: 6px; display: flex; flex-direction: column; align-items: center; padding: 3px 4px; background: none; border: 1px solid rgba(0,0,0,.22); border-radius: 4px; cursor: pointer; font: inherit; }
+.galla.gx .gx-abc .gx-ex small { font-size: 12px; opacity: 1; }
+.galla.gx .gx-abc .gx-ex.ex b { color: #1f6b3a; } .galla.gx .gx-abc .gx-ex.sh small, .galla.gx .gx-abc .gx-ex.sh b { color: #a3262a; }
+.galla.gx .gx-abc .gx-ex.on { background: rgba(30,60,140,.1); }
