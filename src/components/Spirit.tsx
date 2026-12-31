@@ -9,7 +9,7 @@ import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
 import { captionTalking } from '../utils/voice/caption';
 
-type SpiritApi = { play(n: string): void; talk(env: number[], step?: number): void; stopTalk(): void; mood(n: 'happy' | 'concerned' | null, secs?: number): void };
+type SpiritApi = { play(n: string): void; talk(env: number[], step?: number): void; stopTalk(): void; mood(n: 'happy' | 'concerned' | null, secs?: number): void; look?(x: number, y: number, ms?: number): void };
 type SpiritWin = Window & { spirit?: SpiritApi; performance: Performance };
 
 const STEP = 0.05; // seconds per loudness value
@@ -84,8 +84,9 @@ export function SpiritHost() {
       const inset = Number(s.dataset.spiritInset ?? 0) * r.width;
       const x = r.left + inset, y = r.top + inset, w = r.width - inset * 2;
       b.style.visibility = 'visible';
-      b.style.transform = `translate(${x}px, ${y}px)`;
-      b.style.width = b.style.height = `${w}px`;
+      b.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      const px = `${Math.round(w)}px`; // resize only on a real change: every resize clears and redraws her 3D canvas (flicker)
+      if (b.style.width !== px) b.style.width = b.style.height = px;
       // inside the page's scroll area, hide the part that has scrolled under the top bar
       const area = s.closest('.content, .onboard')?.getBoundingClientRect();
       const top = area ? Math.max(0, area.top - y) : 0, bottom = area ? Math.max(0, y + w - area.bottom) : 0;
@@ -100,6 +101,16 @@ export function SpiritHost() {
     if (!isReady) return;
     const w = frame.current!.contentWindow as SpiritWin;
     const s = w.spirit!;
+    // A tap anywhere on the page: she turns her head and eyes that way (left / right, up / down from her face).
+    const tap = (e: PointerEvent) => {
+      const r = box.current?.getBoundingClientRect(); if (!r || !s.look) return;
+      const cx = r.left + r.width / 2, cy = r.top + r.height * 0.35; // about where her face is
+      const dx = (e.clientX - cx) / (window.innerWidth * 0.5), dy = (cy - e.clientY) / (window.innerHeight * 0.5);
+      if (Math.hypot(dx, dy) < 0.05) return;
+      const k = 1 / Math.max(1, Math.abs(dx), Math.abs(dy)); // keep the direction, cap the turn
+      s.look(dx * k, dy * k);
+    };
+    window.addEventListener('pointerdown', tap, { passive: true });
     let prev = useStore.getState().voice, lastLine = useStore.getState().lines.length;
     const unsub = useStore.subscribe(st => {
       // A new reply: her face matches it.
@@ -133,7 +144,7 @@ export function SpiritHost() {
       while (env.length < i + 3) env.push(lv);
     };
     raf = requestAnimationFrame(tick);
-    return () => { unsub(); cancelAnimationFrame(raf); };
+    return () => { unsub(); cancelAnimationFrame(raf); window.removeEventListener('pointerdown', tap); };
   }, [isReady]);
 
   return (

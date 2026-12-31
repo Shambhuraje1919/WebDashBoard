@@ -51,6 +51,9 @@ export const auth = {
   logout: () => post('/api/auth/logout').then(r => j(r)).finally(() => setToken(null)),
 };
 
+export type SheetCell = { v: string | number | null; b?: boolean; num?: boolean; line?: 'thin' | 'double' };
+export type SheetData = { name: string; sheet: string; widths: number[]; rows: SheetCell[][] };
+
 export const api = {
   session: (provider?: 'openai' | 'gemini', resume?: string) =>
     post(`/api/voice/session?${new URLSearchParams({ ...(provider ? { provider } : {}), ...(resume ? { resume } : {}), ...(voiceMode.onboard ? { mode: 'onboard' } : {}) })}`).then(r => j<{ provider: 'openai' | 'gemini'; token: string; model: string; providers: ('openai' | 'gemini')[]; config?: Record<string, unknown> }>(r)),
@@ -107,11 +110,15 @@ export const api = {
     del: (id: string) => req(`/api/galla/entry/${id}`, { method: 'DELETE' }).then(r => j(r)),
     day: (date: string, p: Partial<Omit<GallaDay, 'id' | 'opening_paise' | 'counted_paise' | 'coins_paise'>> & { opening_paise?: number | null; counted_paise?: number | null; coins_paise?: number | null; closed?: boolean }) => post('/api/galla/day', { date, ...p }).then(r => j<GallaData>(r)),
     /** Download the day's Excel (signed-in fetch, then save). */
-    async xlsx(date: string) {
+    sheet: (date: string) => req(`/api/galla/sheet?date=${date}`).then(r => j<SheetData>(r)),
+    async xlsxBlob(date: string) {
       const r = await req(`/api/galla/xlsx?date=${date}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.blob();
+    },
+    async xlsx(date: string) {
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(await r.blob()); a.download = `cash-book-${date}.xlsx`; a.click();
+      a.href = URL.createObjectURL(await api.galla.xlsxBlob(date)); a.download = `cash-book-${date}.xlsx`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     },
   },

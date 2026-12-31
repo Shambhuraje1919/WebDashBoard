@@ -1,9 +1,10 @@
 // Galla hisaab: the day's Receipt & Payment statement, laid out like the shop's paper register.
 // Tap a line (1-8) to see and add its entries below. Voice fills it all (galla tool in gallaTools.ts).
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
+import { Eye, FileDown, Lock, LockOpen, MoreVertical, Share2 } from 'lucide-react';
 import '../styles/galla.css';
 import { useStore } from '../utils/store';
-import { api, refreshGalla } from '../utils/api';
+import { api, refreshGalla, type SheetCell, type SheetData } from '../utils/api';
 import { pushUndo } from '../utils/voice/undo';
 import { sfx } from '../utils/voice/sfx';
 import { PageFlip, type FlipSpec } from '../components/PageFlip';
@@ -20,6 +21,7 @@ export function Galla({ toast }: { toast: (m: string) => void }) {
   const date = useStore(s => s.gallaDate);
   const g = useStore(s => s.galla);
   const head = useStore(s => s.gallaHead);
+  const preview = useStore(s => s.gallaPreview);
   const wrap = useRef<HTMLDivElement>(null);
   const [flip, setFlip] = useState<(FlipSpec & { minH: number }) | null>(null);
   useEffect(() => { useStore.setState({ galla: null }); refreshGalla(date).catch(e => toast(e.message)); }, [date]);
@@ -48,16 +50,44 @@ export function Galla({ toast }: { toast: (m: string) => void }) {
     <div ref={wrap} className="gwrap" style={flip ? { minHeight: flip.minH } : undefined}>
       {!g || g.date !== date ? <section className="galla" style={{ minHeight: flip?.minH }}><p className="shri" style={{ padding: 24 }}>Loading…</p></section> : <Book g={g} head={head} toast={toast} />}
       {flip && <PageFlip key={flip.id} spec={flip} onDone={() => setFlip(f => (f?.id === flip.id ? null : f))} />}
+      {preview && g && g.date === date && <Preview g={g} toast={toast} />}
     </div>
   );
 }
+
+// The lines of the T (block 1) that hold entries. `tab: true` also puts the line in the numbered boxes under the T,
+// numbered in this order: add, remove or reorder here and the T and the boxes follow.
+type Line = { label: string; head: Head; heads: Head[]; tab?: boolean };
+const LEFT: Line[] = [
+  { label: 'Wholesale', head: 1, heads: [1], tab: true },
+  { label: 'Counter', head: 2, heads: [2], tab: true },
+  { label: 'Received', head: 4, heads: [3, 4], tab: true }, // O/s receipts + Pukra
+];
+const RIGHT: Line[] = [
+  { label: 'Expense', head: 5, heads: [5], tab: true },
+  { label: 'Card/Online', head: 6, heads: [6] },
+  { label: 'O/S', head: 7, heads: [7] },
+];
+const TABS = [...LEFT, ...RIGHT].filter(l => l.tab);
+
+/** The T's numbers. Balances like a ledger: Opening + receipts + Extra = payments + cash in the galla (+ bank deposit) + Short. */
+function ledger(g: GallaData) {
+  const s = statement(g);
+  const amt = (hs: Head[]) => hs.reduce((a, h) => a + (s.heads[h] ?? 0), 0);
+  const extra = s.diff != null && s.diff > 0 ? s.diff : 0, short = s.diff != null && s.diff < 0 ? -s.diff : 0;
+  const cash = (s.counted ?? s.closing) + amt([8]);
+  return { s, amt, extra, short, cash, left: s.opening + s.receipts + extra, right: amt([5, 6, 7]) + cash + short };
+}
+const fmtDate = (d: string) => `${d.slice(8, 10)}-${d.slice(5, 7)}-${d.slice(0, 4)}`;
+const group = (h: Head): Head[] => (h === 3 || h === 4 ? [3, 4] : [h]);
 
 function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: string) => void }) {
   const s = statement(g);
   const date = g.date;
   const showCount = useStore(st => st.gallaCount);
   const setDate = (d: string) => d && useStore.setState({ gallaDate: d });
-  const pick = (h: Head) => useStore.setState(st => ({ gallaHead: st.gallaHead === h ? null : h, gallaCount: false }));
+  const pick = (h: Head) => useStore.setState(st => ({ gallaHead: st.gallaHead != null && group(st.gallaHead).includes(h) ? null : h, gallaCount: false }));
+  const count = () => useStore.setState(st => ({ gallaCount: !st.gallaCount, gallaHead: null }));
   const saveDay = (p: Parameters<typeof api.galla.day>[1]) => api.galla.day(date, p).then(d => useStore.setState({ galla: d })).catch(e => toast(e.message));
   // Whatever just opened (tap or voice) is brought into view, and the avatar steps aside if she covers it.
   const was = useRef({ head, n: showCount });
@@ -70,56 +100,63 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
     if (!els.length) return;
     els[els.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     const t = setTimeout(() => {
+      // keep clear: the line that was tapped (in the T and its numbered box) + the details it opened
       const rs = els.map(e => e.getBoundingClientRect());
-      const box = { top: Math.max(0, Math.min(...rs.map(r => r.top))), bottom: Math.min(window.innerHeight, Math.max(...rs.map(r => r.bottom))), left: Math.min(...rs.map(r => r.left)), right: Math.max(...rs.map(r => r.right)) };
-      window.dispatchEvent(new CustomEvent('spirit-avoid', { detail: box }));
+      const details = { top: Math.max(0, Math.min(...rs.map(r => r.top))), bottom: Math.min(window.innerHeight, Math.max(...rs.map(r => r.bottom))), left: Math.min(...rs.map(r => r.left)), right: Math.max(...rs.map(r => r.right)) };
+      const tapped = [...document.querySelectorAll<HTMLElement>('.gx-r.on, .gx-tabs button.on')].map(e => e.getBoundingClientRect());
+      window.dispatchEvent(new CustomEvent('spirit-avoid', { detail: { ...details, boxes: [details, ...tapped] } }));
     }, 450);
     return () => clearTimeout(t);
   }, [head, showCount]);
-  // B and C side by side, like a ledger T: Receipts on the left, Payments on the right.
-  const sub = (h: Head) => (
-    <button key={h} type="button" className={`t2 sub${head === h ? ' on' : ''}`} aria-expanded={head === h} onClick={() => pick(h)}>
-      <span className="lnk">{h} {HEADS[h]}</span><span className="hand">{s.heads[h] ? inr(s.heads[h]) : '—'}</span>
-    </button>
-  );
-  const half = (k: 'B' | 'C', label: string, total: number, hs: Head[]) => (
-    <div className="half">
-      <div className="t2 th2"><span><b className="redink">{k}</b> {label}</span><span className="hand">{inr(total)}</span></div>
-      {hs.map(sub)}
-    </div>
-  );
+
+  const { amt, extra, short, cash, left, right } = ledger(g);
+  const sel = head == null ? [] : group(head);
+  const v = (p: number) => (p ? inr(p) : '');
+  const cell = (label: string, value: React.ReactNode, onClick?: () => void, on = false, cls = '') => onClick
+    ? <button type="button" data-label={label} className={`gx-r tap${on ? ' on' : ''} ${cls}`} aria-pressed={on} onClick={onClick}><span className="lnk">{label}</span><span className="hand">{value}</span></button>
+    : <div className={`gx-r ${cls}`}><span>{label}</span><span className="hand">{value}</span></div>;
+
   return (
-    <section className="galla" aria-label="Cash book">
-      <div className="galla-top">
+    <section className="galla gx" aria-label="Cash book">
+      <div className="gx-top">
         <h1>Receipt &amp; Payment Statement</h1>
         <div className="galla-date">
           <button type="button" aria-label="Pichhla din" onClick={() => setDate(shift(date, -1))}>‹</button>
           <input type="date" value={date} aria-label="Tarikh" onChange={e => setDate(e.target.value)} />
           <button type="button" aria-label="Agla din" onClick={() => setDate(shift(date, 1))}>›</button>
         </div>
+        <details className="gx-more">
+          <summary aria-label="Is page ke options" title="Options"><MoreVertical size={20} /></summary>
+          <div className="gx-more-pop"><CashBookMenu toast={toast} /></div>
+        </details>
+        {g.day.closed_at && <span className="gx-closed">Din band · {time(g.day.closed_at)}</span>}
       </div>
 
-      <div className="tbl">
-        <div className="tr th"><span className="m" /><span className="p">Particulars</span><span className="r">₹</span></div>
-        <Opening s={s} onSave={v => saveDay({ opening_paise: v })} />
-        <div className="tee">
-          <span className="m" />
-          {half('B', 'Receipts', s.receipts, [1, 2, 3, 4])}
-          {half('C', 'Payments', s.payments, [5, 6, 7, 8])}
+      <div className="gx-t">
+        <div className="gx-side">
+          <Opening s={s} onSave={v => saveDay({ opening_paise: v })} />
+          {LEFT.map(l => <Fragment key={l.label}>{cell(l.label, v(amt(l.heads)), () => pick(l.head), sel.includes(l.head))}</Fragment>)}
+          {cell('Extra', v(extra), undefined, false, extra ? 'ex' : '')}
+          {cell('Total', inr(left), undefined, false, 'tot')}
         </div>
-        <div className="tr cl"><span className="m" /><span className="p hand"><b>Closing balance</b> <small>(A+B−C)</small></span><span className="r hand"><span className="dbl">{inr(s.closing)}</span></span></div>
-        <button data-zone="N" type="button" className={`tr cash${showCount ? ' on' : ''}`} aria-expanded={showCount} onClick={() => useStore.setState(st => ({ gallaCount: !st.gallaCount, gallaHead: null }))}>
-          <span className="m" /><span className="p"><span className="lnk">Cash counted</span><span className="chev">{showCount ? '▾' : '▸'}</span></span><span className="r hand">{s.counted == null ? '—' : inr(s.counted)}</span>
-        </button>
-        {s.diff != null && (
-          <div className="tr diff"><span className="m" /><span className="p hand"><b>{s.diff > 0 ? 'Extra' : s.diff < 0 ? 'Short' : 'Barabar'}</b></span>
-            <span className="r">{s.diff ? <span className="circle">{s.diff > 0 ? '+' : '−'}{inr(Math.abs(s.diff))}</span> : <span className="hand">✓</span>}</span>
-          </div>
-        )}
+        <div className="gx-side">
+          {RIGHT.map(l => <Fragment key={l.label}>{cell(l.label, v(amt(l.heads)), () => pick(l.head), sel.includes(l.head))}</Fragment>)}
+          {cell('Cash', s.counted == null ? <span className="est" title="Abhi gina nahi: hisaab se hona chahiye">{inr(cash)}</span> : inr(cash), count, showCount)}
+          {cell('Short', v(short), undefined, false, short ? 'sh' : '')}
+          {cell('Total', inr(right), undefined, false, 'tot')}
+        </div>
       </div>
 
-      {showCount && <div data-zone="N"><Count g={g} onSave={saveDay} /></div>}
-      {head != null && <div data-zone="E"><Entries g={g} head={head} toast={toast} /></div>}
+      <div className={`gx-tabs${TABS.length > 4 ? ' many' : ''}`} role="tablist" style={{ '--n': Math.min(TABS.length, 4) } as React.CSSProperties}>
+        {TABS.map((t, i) => (
+          <button key={t.label} type="button" role="tab" aria-selected={sel.includes(t.head)} title={t.label} className={sel.includes(t.head) ? 'on' : ''}
+            ref={el => { if (el && sel.includes(t.head)) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }} onClick={() => pick(t.head)}>
+            {i + 1}<small>{t.label}</small>
+          </button>
+        ))}
+      </div>
+
+      {showCount ? <div data-zone="N"><Count g={g} onSave={saveDay} /></div> : <div data-zone="E"><Detail g={g} head={head} toast={toast} /></div>}
 
       {s.diff ? (
         <div className="gbox">
@@ -129,13 +166,6 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
         </div>
       ) : null}
 
-      <div className="gbtns">
-        <button type="button" className="gbtn blue" onClick={() => api.galla.xlsx(date).catch(e => toast(e.message))}>Excel download</button>
-        <button type="button" className="gbtn" disabled={!!g.day.closed_at} onClick={() => saveDay({ closed: true }).then(() => toast('Din band. Kal ka opening: ' + inr(s.counted ?? s.closing)))}>
-          {g.day.closed_at ? 'Din band ho gaya' : 'Din band karo'}
-        </button>
-      </div>
-      {g.day.closed_at && <p className="gclosed hand">— band: {time(g.day.closed_at)}</p>}
     </section>
   );
 }
@@ -143,21 +173,19 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
 function Opening({ s, onSave }: { s: ReturnType<typeof statement>; onSave: (v: number | null) => void }) {
   const [edit, setEdit] = useState<string | null>(null);
   const done = () => { if (edit != null) { const v = edit.trim() ? paise(edit) : null; if (v == null || v >= 0) onSave(v); } setEdit(null); };
-  return (
-    <div className="tr grp"><span className="m redink">A</span><span className="p hand">Opening cash bal.{s.opening_auto && <small> (kal ka)</small>}</span>
-      <span className="r">{edit == null
-        ? <button type="button" className="lnk plain" aria-label="Opening badlo" onClick={() => setEdit(String(s.opening / 100))}>{inr(s.opening)}</button>
-        : <input className="line amt" autoFocus inputMode="numeric" value={edit} aria-label="Opening cash" onChange={e => setEdit(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} />}</span>
-    </div>
-  );
+  return edit == null
+    ? <button type="button" className="gx-r tap" aria-label="Opening badlo" title={s.opening_auto ? 'Kal ka closing' : undefined} onClick={() => setEdit(String(s.opening / 100))}><span className="lnk">Opening</span><span className="hand">{inr(s.opening)}</span></button>
+    : <div className="gx-r"><span>Opening</span><span><input className="line amt" autoFocus inputMode="numeric" value={edit} aria-label="Opening cash" onChange={e => setEdit(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} /></span></div>;
 }
 
-function Entries({ g, head, toast }: { g: GallaData; head: Head; toast: (m: string) => void }) {
+/** Date | Particular | Amount: the picked line's entries (or all of today's), with a row to add one. */
+function Detail({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: string) => void }) {
   const [text, setText] = useState('');
   const [amt, setAmt] = useState('');
-  const rows = g.entries.filter(e => e.head === head);
-  const total = rows.reduce((a, e) => a + e.amount_paise, 0);
+  const hs = head == null ? null : group(head);
+  const rows = hs ? g.entries.filter(e => hs.includes(e.head)) : g.entries;
   const add = () => {
+    if (head == null) return;
     const p = paise(amt);
     if (!(p > 0)) return toast('Rakam likho');
     api.galla.add(g.date, [{ head, text: text.trim() || HEADS[head], amount_paise: p }]).then(() => { setText(''); setAmt(''); return refreshGalla(g.date); }).catch(e => toast(e.message));
@@ -168,27 +196,24 @@ function Entries({ g, head, toast }: { g: GallaData; head: Head; toast: (m: stri
     pushUndo(`${e.text} ${inr(e.amount_paise)} hata`, () => api.galla.add(g.date, [{ head: e.head, text: e.text, amount_paise: e.amount_paise }]).then(() => refreshGalla(g.date)));
   };
   return (
-    <>
-      <h2 className="ttl"><span>{head} · {HEADS[head]}</span><small>upar koi line dabao</small></h2>
-      <div className="gentries">
-        <div className="gd hd"><span>Date</span><span>Particulars</span><span>₹</span><span /></div>
-        {rows.map(e => (
-          <div key={e.id} className="gd"><span className="ink gdate">{e.date.slice(8, 10)}/{e.date.slice(5, 7)}<small>{time(e.at)}</small></span>
-            <span className="ink">{e.text}{e.by && <span className="by"> · {e.by}</span>}</span>
-            <span className="ink">{inr(e.amount_paise)}</span>
-            <button type="button" className="x" aria-label={`${e.text} hatao`} onClick={() => del(e.id)}>×</button>
-          </div>
-        ))}
-        {!rows.length && <div className="gd"><span /><span style={{ color: 'var(--sepia)', fontStyle: 'italic', fontSize: 16 }}>Abhi koi entry nahi. Bolo ya niche likho.</span><span /><span /></div>}
-        <form className="gd add" onSubmit={e => { e.preventDefault(); add(); }}>
+    <div className="gx-d">
+      <div className="gx-dr hd"><span>Date</span><span>Particular{head != null && <small> · {head === 3 || head === 4 ? 'Received' : HEADS[head]}</small>}</span><span>Amount</span></div>
+      {rows.map(e => (
+        <div key={e.id} className="gx-dr">
+          <span className="hand">{e.date.slice(8, 10)}/{e.date.slice(5, 7)}</span>
+          <span className="hand">{e.text}{e.by && <small className="by"> · {e.by}</small>}<button type="button" className="x" aria-label={`${e.text} hatao`} onClick={() => del(e.id)}>×</button></span>
+          <span className="hand">{inr(e.amount_paise)}</span>
+        </div>
+      ))}
+      {!rows.length && <div className="gx-dr"><span /><span className="hint">{head == null ? 'Upar koi line ya 1–4 dabao, ya bolo' : 'Abhi koi entry nahi — bolo ya likho'}</span><span /></div>}
+      {head != null && (
+        <form className="gx-dr add" onSubmit={e => { e.preventDefault(); add(); }}>
           <span>+</span>
-          <input className="line" placeholder="kya (chai, Ashok advance…)" value={text} aria-label="Particulars" onChange={e => setText(e.target.value)} />
-          <input className="line amt" placeholder="₹" inputMode="numeric" value={amt} aria-label="Rakam" onChange={e => setAmt(e.target.value)} />
-          <button type="submit" className="x" style={{ color: 'var(--ink)', fontSize: 22 }} aria-label="Jodo">✓</button>
+          <span><input className="line" placeholder="kya (chai, Ashok advance…)" value={text} aria-label="Particular" onChange={e => setText(e.target.value)} /></span>
+          <span><input className="line amt" placeholder="₹" inputMode="numeric" value={amt} aria-label="Amount" onChange={e => setAmt(e.target.value)} /><button type="submit" className="x ok" aria-label="Jodo">✓</button></span>
         </form>
-        {rows.length > 0 && <div className="gd tot"><span /><span className="ink">Jod → line {head}</span><span className="ink"><span>{inr(total)}</span></span><span /></div>}
-      </div>
-    </>
+      )}
+    </div>
   );
 }
 
@@ -196,23 +221,23 @@ function Count({ g, onSave }: { g: GallaData; onSave: (p: Parameters<typeof api.
   const notes = g.day.notes ?? {};
   const set = (n: number, v: string) => { const q = Math.max(0, Math.round(Number(v) || 0)); if (q !== (notes[n] ?? 0)) onSave({ notes: { [n]: q } }); };
   const sum = notesTotal(g.day);
+  const dep = g.entries.filter(e => e.head === 8).reduce((a, e) => a + e.amount_paise, 0);
   return (
-    <>
-      <h2 className="ttl"><span>Cash count (closing)</span><small>"500 ke 40, 200 ke 12…"</small></h2>
-      <div className="led top">
-        {NOTES.map(n => (
-          <div key={n} className="gn"><span className="ink">{n} ×</span>
-            <span><input key={`${g.date}-${n}-${notes[n] ?? 0}`} className="line" inputMode="numeric" defaultValue={notes[n] || ''} placeholder="0" aria-label={`${n} ke note`} onBlur={e => set(n, e.target.value)} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /></span>
-            <span className="ink">{notes[n] ? inr(n * 100 * notes[n]) : '—'}</span>
-          </div>
-        ))}
-        <div className="gn"><span className="ink">Sikke</span>
-          <span><input key={`${g.date}-c-${g.day.coins_paise ?? 0}`} className="line" inputMode="numeric" defaultValue={g.day.coins_paise ? g.day.coins_paise / 100 : ''} placeholder="0" aria-label="Sikke" onBlur={e => { const v = paise(e.target.value || '0'); if (v >= 0 && v !== (g.day.coins_paise ?? 0)) onSave({ coins_paise: v }); }} /></span>
-          <span className="ink">{g.day.coins_paise ? inr(g.day.coins_paise) : '—'}</span>
+    <div className="gx-d count">
+      <div className="gx-dr hd"><span>Note</span><span>Kitne <small>· "500 ke 40…"</small></span><span>Amount</span></div>
+      {NOTES.map(n => (
+        <div key={n} className="gx-dr"><span className="hand">{n} ×</span>
+          <span><input key={`${g.date}-${n}-${notes[n] ?? 0}`} className="line" inputMode="numeric" defaultValue={notes[n] || ''} placeholder="0" aria-label={`${n} ke note`} onBlur={e => set(n, e.target.value)} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} /></span>
+          <span className="hand">{notes[n] ? inr(n * 100 * notes[n]) : ''}</span>
         </div>
-        <div className="gn" style={{ fontWeight: 700 }}><span /><span className="ink">Jod{g.day.counted_paise != null && <span className="by"> (bola hua total)</span>}</span><span className="ink">{inr(g.day.counted_paise ?? sum)}</span></div>
+      ))}
+      <div className="gx-dr"><span className="hand">Sikke</span>
+        <span><input key={`${g.date}-c-${g.day.coins_paise ?? 0}`} className="line" inputMode="numeric" defaultValue={g.day.coins_paise ? g.day.coins_paise / 100 : ''} placeholder="0" aria-label="Sikke" onBlur={e => { const v = paise(e.target.value || '0'); if (v >= 0 && v !== (g.day.coins_paise ?? 0)) onSave({ coins_paise: v }); }} /></span>
+        <span className="hand">{g.day.coins_paise ? inr(g.day.coins_paise) : ''}</span>
       </div>
-    </>
+      {dep > 0 && <div className="gx-dr"><span className="hand">Bank</span><span className="hand">Cash deposit</span><span className="hand">{inr(dep)}</span></div>}
+      <div className="gx-dr tot"><span /><span>Cash{g.day.counted_paise != null && <small className="by"> (bola hua)</small>}</span><span className="hand">{inr((g.day.counted_paise ?? sum) + dep)}</span></div>
+    </div>
   );
 }
 
@@ -220,4 +245,84 @@ function Reason({ value, onSave }: { value: string; onSave: (v: string) => void 
   const [v, setV] = useState(value);
   useEffect(() => setV(value), [value]);
   return <input className="line" placeholder="jaise: Ramesh ka udhaar wapas" value={v} aria-label="Kahan se aaya" onChange={e => setV(e.target.value)} onBlur={() => v !== value && onSave(v)} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
+}
+
+/** Preview Excel sheet: the exact sheet the Excel file holds, shown like a spreadsheet, with Share and Download. */
+function Preview({ g, toast }: { g: GallaData; toast: (m: string) => void }) {
+  const [sh, setSh] = useState<SheetData | null>(null);
+  const close = () => useStore.setState({ gallaPreview: false });
+  useEffect(() => { api.galla.sheet(g.date).then(setSh).catch(e => { toast(e.message); close(); }); }, [g.date, g.entries.length, g.day]);
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && close(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
+  const cols = sh ? sh.widths.length : 4;
+  const show = (c: SheetCell) => (c.v == null ? '' : typeof c.v === 'number' && c.num ? c.v.toLocaleString('en-IN') : String(c.v));
+  return (
+    <div className="gprev" role="dialog" aria-modal="true" aria-label="Preview Excel sheet">
+      <div className="gprev-bar">
+        <button type="button" onClick={close}>‹ Wapas</button>
+        <b className="gprev-name">{sh?.name ?? 'Excel'}</b>
+        <button type="button" className="blue" onClick={() => shareXlsx(g.date, toast)}>Share</button>
+      </div>
+      {!sh ? <p className="gprev-load">Sheet ban rahi hai…</p> : (
+        <div className="xl">
+          <table style={{ width: 34 + sh.widths.reduce((a, w) => a + Math.round(w * 7.5), 0) }}>
+            <colgroup><col style={{ width: 34 }} />{sh.widths.map((w, i) => <col key={i} style={{ width: Math.round(w * 7.5) }} />)}</colgroup>
+            <thead><tr><th />{Array.from({ length: cols }, (_, i) => <th key={i}>{String.fromCharCode(65 + i)}</th>)}</tr></thead>
+            <tbody>
+              {sh.rows.map((r, n) => (
+                <tr key={n}><th>{n + 1}</th>{Array.from({ length: cols }, (_, c) => { const cell = r[c] ?? { v: null }; return (
+                  <td key={c} className={`${cell.b ? 'b' : ''} ${typeof cell.v === 'number' ? 'n' : ''} ${cell.line ?? ''}${typeof cell.v === 'string' && r[c + 1]?.v == null ? ' spill' : ''}`}>{show(cell)}</td>); })}</tr>
+              ))}
+              {Array.from({ length: 6 }, (_, k) => <tr key={`e${k}`}><th>{sh.rows.length + k + 1}</th>{Array.from({ length: cols }, (_, c) => <td key={c} />)}</tr>)}
+            </tbody>
+          </table>
+          <div className="xl-tab">{sh.sheet}</div>
+        </div>
+      )}
+      <div className="gprev-actions">
+        <button type="button" onClick={() => api.galla.xlsx(g.date).catch(e => toast(e.message))}><FileDown size={16} /> Download</button>
+        <button type="button" className="blue" onClick={() => shareXlsx(g.date, toast)}><Share2 size={16} /> Share Excel</button>
+      </div>
+    </div>
+  );
+}
+
+/** Share the day's Excel file (WhatsApp etc. from the phone's share sheet). Where files can't be shared, it downloads. */
+async function shareXlsx(date: string, toast: (m: string) => void) {
+  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  try {
+    const blob = await api.galla.xlsxBlob(date);
+    const file = new File([blob], `cash-book-${date}.xlsx`, { type: blob.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    if (nav.canShare?.({ files: [file] }) && nav.share) return void await nav.share({ files: [file], title: `Cash Book ${fmtDate(date)}` });
+    await api.galla.xlsx(date);
+    toast('Excel download ho gayi — WhatsApp me file bhej do');
+  } catch (e) { if ((e as Error).name !== 'AbortError') toast((e as Error).message); }
+}
+
+/** The ☰ menu's cash-book items: Excel, share, preview, close the day. */
+function CashBookMenu({ toast }: { toast: (m: string) => void }) {
+  const g = useStore(st => st.galla);
+  useEffect(() => { // a tap outside the ⋮ menu closes it
+    const out = (e: PointerEvent) => document.querySelectorAll<HTMLDetailsElement>('details.gx-more[open]').forEach(d => { if (!d.contains(e.target as Node)) d.removeAttribute('open'); });
+    document.addEventListener('pointerdown', out); return () => document.removeEventListener('pointerdown', out);
+  }, []);
+  if (!g) return null;
+  const shut = (e: React.MouseEvent) => (e.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open');
+  const close = () => {
+    if (!window.confirm(`${fmtDate(g.date)} ka din band karein? Kal ka opening isi se banega.`)) return;
+    api.galla.day(g.date, { closed: true }).then(d => { useStore.setState({ galla: d }); const s = statement(d); toast('Din band. Kal ka opening: ' + inr(s.counted ?? s.closing)); }).catch(e => toast(e.message));
+  };
+  const reopen = () => {
+    if (!window.confirm(`${fmtDate(g.date)} ka din dobara kholein?`)) return;
+    api.galla.day(g.date, { closed: false }).then(d => { useStore.setState({ galla: d }); toast('Din dobara khul gaya.'); }).catch(e => toast(e.message));
+  };
+  return (
+    <>
+      <button className="gmenu-row" onClick={e => { shut(e); useStore.setState({ gallaPreview: true }); }}><span>Preview Excel sheet</span><Eye size={16} /></button>
+      <button className="gmenu-row" onClick={e => { shut(e); shareXlsx(g.date, toast); }}><span>Share Excel sheet</span><Share2 size={16} /></button>
+      <button className="gmenu-row" onClick={e => { shut(e); api.galla.xlsx(g.date).catch(er => toast(er.message)); }}><span>Excel download</span><FileDown size={16} /></button>
+      {g.day.closed_at
+        ? <button className="gmenu-row" onClick={e => { shut(e); reopen(); }}><span>Din dobara kholo <small>(band {time(g.day.closed_at)})</small></span><LockOpen size={16} /></button>
+        : <button className="gmenu-row" onClick={e => { shut(e); close(); }}><span>Din band karo</span><Lock size={16} /></button>}
+    </>
+  );
 }

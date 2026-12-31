@@ -58,20 +58,22 @@ export function VoiceDock({ hidden = false }: { hidden?: boolean }) {
   const [hop, setHop] = useState(0);
   useEffect(() => {
     const away = (e: Event) => {
-      const a = (e as CustomEvent<{ top: number; bottom: number; left: number; right: number }>).detail;
-      const me = document.querySelector('.vd-orb')?.getBoundingClientRect();
-      if (!a || !me) return;
       type Box = { top: number; bottom: number; left: number; right: number };
+      const d = (e as CustomEvent<Box & { boxes?: Box[] }>).detail;
+      const me = document.querySelector('.vd-orb')?.getBoundingClientRect();
+      if (!d || !me) return;
+      const keep: Box[] = d.boxes ?? [d]; // areas to keep clear (e.g. the tapped line, and the details it opened)
       const over = (b: Box, x: number, y: number, r = R) => Math.max(0, Math.min(x + r, b.right) - Math.max(x - r, b.left)) * Math.max(0, Math.min(y + r, b.bottom) - Math.max(y - r, b.top));
+      const hides = (x: number, y: number, r = R) => keep.reduce((t, b) => t + over(b, x, y, r), 0);
       const mr = me.width / 2;
-      if (!over(a, me.left + mr, me.top + mr, mr)) return;
+      if (!hides(me.left + mr, me.top + mr, mr)) return; // not in the way: she stays
       // Everything written on the page counts too (less than the part just opened), so she lands on blank paper.
-      const ink = [...document.querySelectorAll<HTMLElement>('.content :is(h1, h2, button, input, a, .lnk, .amt, .p, .r, .m, .ttl, .t2 > *, .gd > *, .gn > *)')]
+      const ink = [...document.querySelectorAll<HTMLElement>('.content :is(h1, h2, button, input, a, .lnk, .amt, .p, .r, .m, .ttl, .t2 > *, .gd > *, .gn > *, .gx-r > span, .gx-dr > span, .gx-tabs button)')]
         .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height && r.bottom > 0 && r.top < window.innerHeight);
       const pick = (r: number, m: number) => {
         const W = window.innerWidth, H = window.innerHeight, spots: Pos[] = [];
         for (let y = H - r - m; y >= r + 60 + m; y -= 40) spots.push({ x: W - r - m, y }, { x: r + m, y });
-        const cost = (s: Pos) => ({ hide: over(a, s.x, s.y, r), ink: ink.reduce((t, b) => t + over(b, s.x, s.y, r), 0), far: Math.hypot(s.x - me.left - mr, s.y - me.top - mr) });
+        const cost = (s: Pos) => ({ hide: hides(s.x, s.y, r), ink: ink.reduce((t, b) => t + over(b, s.x, s.y, r), 0), far: Math.hypot(s.x - me.left - mr, s.y - me.top - mr) });
         return spots.map(s => clamp(s, r, m)).map(s => ({ s, c: cost(s) })).sort((p, q) => (p.c.hide * 8 + p.c.ink + p.c.far) - (q.c.hide * 8 + q.c.ink + q.c.far))[0];
       };
       // Full size if some spot leaves the writing clear, otherwise a small bubble in the best corner.

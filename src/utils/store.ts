@@ -43,6 +43,7 @@ interface S {
   galla: GallaData | null; // the day's cash book (Galla page)
   gallaDate: string; // YYYY-MM-DD shown on the Galla page
   gallaHead: Head | null; // the statement line whose entries show below it (none until tapped / asked)
+  gallaPreview: boolean; // the clean read-only page (menu → Preview page)
   gallaCount: boolean; // the note count shows (tap the cash row, or count by voice)
   registerDate: string | null;
   screen: Screen;
@@ -97,6 +98,7 @@ export const useStore = create<S>(set => ({
   galla: null,
   gallaDate: new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10),
   gallaHead: null,
+  gallaPreview: false,
   gallaCount: false,
   registerDate: null,
   schemeQuery: '',

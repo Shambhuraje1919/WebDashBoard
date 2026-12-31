@@ -63,7 +63,8 @@ export function gallaRoutes() {
     if (typeof b.extra_note === 'string') next.extra_note = b.extra_note.trim().slice(0, 300);
     if (b.closed === true) next.closed_at = new Date().toISOString();
     if (b.closed === false) delete next.closed_at;
-    if (gallaDays.get(date)) gallaDays.update(date, next); else gallaDays.insert(next);
+    // the whole record, not a merge: a cleared field (opening, counted, coins set to null) must really go
+    if (gallaDays.get(date)) gallaDays.replace(gallaDays.all().map(d => (d.id === date ? next : d))); else gallaDays.insert(next);
     res.json(gallaData(date));
   });
 
@@ -73,6 +74,23 @@ export function gallaRoutes() {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="cash-book-${date}.xlsx"`);
     res.end(Buffer.from(await book.xlsx.writeBuffer()));
+  });
+  // The same sheet as cells, for the in-app "Preview Excel sheet".
+  r.get('/sheet', async (req, res) => {
+    const date = isDate(req.query.date) ? req.query.date : today();
+    const ws = (await gallaBook(date)).worksheets[0];
+    const rows: { v: string | number | null; b?: boolean; num?: boolean; line?: 'thin' | 'double' }[][] = [];
+    ws.eachRow({ includeEmpty: true }, (row, n) => {
+      const cells = [];
+      for (let c = 1; c <= ws.columnCount; c++) {
+        const cell = row.getCell(c), v = cell.value as unknown;
+        const val = v == null || v === '' ? null : typeof v === 'number' ? v : String(v);
+        const line = cell.border?.bottom?.style;
+        cells.push({ v: val, ...(cell.font?.bold || row.font?.bold ? { b: true } : {}), ...(typeof val === 'number' && cell.numFmt ? { num: true } : {}), ...(line === 'thin' || line === 'double' ? { line } : {}) });
+      }
+      rows[n - 1] = cells;
+    });
+    res.json({ name: `cash-book-${date}.xlsx`, sheet: ws.name, widths: ws.columns.map(c => c.width ?? 10), rows: Array.from(rows, r => r ?? []) });
   });
   return r;
 }

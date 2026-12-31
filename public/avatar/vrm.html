@@ -733,6 +733,8 @@ window.spirit = {
   say(env, step = 0.1, segs = null) { talkEnv = env; talkStep = step; talkSegs = segs; talkT0 = performance.now(); },
   /** Face for this reply: "happy" | "concerned" | null, for `secs` seconds. */
   mood(name, secs = 8) { mood = name; moodUntil = performance.now() + secs * 1000; },
+  /** Look toward a direction for a moment: x -1 (screen left) .. 1 (right), y -1 (down) .. 1 (up). */
+  look(x, y, ms = 1800) { lookTarget.set(Math.max(-1, Math.min(1, x)), Math.max(-1, Math.min(1, y))); touchLookUntil = performance.now() + ms; nextGlance = touchLookUntil; },
   /** Glance down at the answer card that just slid up below her, then back to you. */
   glance(ms = 1400) { lookTarget.set(0.05, -0.85); touchLookUntil = performance.now() + ms; },
   read() {}, // kept for older app builds
