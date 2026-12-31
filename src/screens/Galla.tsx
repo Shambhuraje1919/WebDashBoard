@@ -112,9 +112,11 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
   const { amt, extra, short, cash, left, right } = ledger(g);
   const sel = head == null ? [] : group(head);
   const v = (p: number) => (p ? inr(p) : '');
+  // A changed amount is written in letter by letter; a new date shows at once (the key resets it).
+  const typed = (label: string, value: React.ReactNode) => (typeof value === 'string' ? <Typed key={g.date + label} text={value} /> : value);
   const cell = (label: string, value: React.ReactNode, onClick?: () => void, on = false, cls = '') => onClick
-    ? <button type="button" data-label={label} className={`gx-r tap${on ? ' on' : ''} ${cls}`} aria-pressed={on} onClick={onClick}><span className="lnk">{label}</span><span className="hand">{value}</span></button>
-    : <div className={`gx-r ${cls}`}><span>{label}</span><span className="hand">{value}</span></div>;
+    ? <button type="button" data-label={label} className={`gx-r tap${on ? ' on' : ''} ${cls}`} aria-pressed={on} onClick={onClick}><span className="lnk">{label}</span><span className="hand">{typed(label, value)}</span></button>
+    : <div className={`gx-r ${cls}`}><span>{label}</span><span className="hand">{typed(label, value)}</span></div>;
 
   return (
     <section className="galla gx" aria-label="Cash book">
@@ -173,6 +175,26 @@ function Opening({ s, onSave }: { s: ReturnType<typeof statement>; onSave: (v: n
 }
 
 /** Date | Particular | Amount: the picked line's entries (or all of today's), with a row to add one. */
+/** Written just now (by voice or by hand), so it should be typed in, not just appear. */
+const fresh = (at: string) => Date.now() - Date.parse(at) < 6000;
+
+/**
+ * Text that types itself in, one letter at a time with a soft key sound. It plays when the text
+ * changes, or on first show when `play` is set; `delay` waits that many letters first.
+ */
+function Typed({ text, play = false, delay = 0 }: { text: string; play?: boolean; delay?: number }) {
+  const [n, setN] = useState(play ? -delay : text.length);
+  const prev = useRef(text);
+  if (prev.current !== text) { prev.current = text; setN(0); }
+  useEffect(() => {
+    if (n >= text.length) return;
+    const t = setTimeout(() => { if (n >= 0 && text[n] !== ' ') sfx.key(); setN(n + 1); }, 42);
+    return () => clearTimeout(t);
+  }, [n, text]);
+  if (n >= text.length) return <>{text}</>;
+  return <span className="typing" aria-label={text}>{text.slice(0, Math.max(0, n))}<i className="caret" aria-hidden="true" /></span>;
+}
+
 function Detail({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: string) => void }) {
   const [text, setText] = useState('');
   const [amt, setAmt] = useState('');
@@ -195,8 +217,8 @@ function Detail({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m
       {rows.map(e => (
         <div key={e.id} className="gx-dr">
           <span className="hand">{e.date.slice(8, 10)}/{e.date.slice(5, 7)}</span>
-          <span className="hand">{e.text}{e.by && <small className="by"> · {e.by}</small>}<button type="button" className="x" aria-label={`${e.text} hatao`} onClick={() => del(e.id)}>×</button></span>
-          <span className="hand">{inr(e.amount_paise)}</span>
+          <span className="hand"><Typed text={e.text} play={fresh(e.at)} />{e.by && <small className="by"> · {e.by}</small>}<button type="button" className="x" aria-label={`${e.text} hatao`} onClick={() => del(e.id)}>×</button></span>
+          <span className="hand"><Typed text={inr(e.amount_paise)} play={fresh(e.at)} delay={e.text.length} /></span>
         </div>
       ))}
       {!rows.length && <div className="gx-dr"><span /><span className="hint">{head == null ? 'Upar koi line ya 1–4 dabao, ya bolo' : 'Abhi koi entry nahi — bolo ya likho'}</span><span /></div>}

@@ -249,3 +249,6 @@ export function authRoutes(): Router {
 
   return r;
 }
+
+/** Names of current staff: only their names are shown on cash book entries. */
+export const staffNames = () => new Set(users.filter(u => u.role === 'Staff').map(u => u.name));

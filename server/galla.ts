@@ -3,6 +3,7 @@ import express from 'express';
 import ExcelJS from 'exceljs';
 import { collection } from './store.js';
 import { profile } from './data.js';
+import { staffNames } from './auth.js';
 import { HEADS, HEAD_IDS, NOTES, statement, type GallaDay, type GallaEntry, type GallaData, type Head } from '../src/domain/galla.js';
 
 export const gallaDays = collection<GallaDay>('galla_days');
@@ -16,7 +17,9 @@ const money = (v: unknown) => { const n = Math.round(Number(v)); return Number.i
 /** One day's book, with yesterday's counted cash (or book closing) as the default opening. */
 export function gallaData(date: string): GallaData {
   const day = gallaDays.get(date) ?? { id: date };
-  const entries = gallaEntries.all().filter(e => e.date === date).sort((a, b) => a.at.localeCompare(b.at));
+  const staff = staffNames(); // only current staff names are shown (old demo/owner names are hidden)
+  const entries = gallaEntries.all().filter(e => e.date === date).sort((a, b) => a.at.localeCompare(b.at))
+    .map(e => (e.by && !staff.has(e.by) ? { ...e, by: undefined } : e));
   // The last earlier day with anything written (a day record or an entry).
   let prev = '';
   for (const d of gallaDays.all()) if (d.id < date && d.id > prev) prev = d.id;
