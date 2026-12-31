@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Hand, Mic, Square } from 'lucide-react';
+import { Hand } from 'lucide-react';
 import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
 import { FreqRing } from './FreqRing';
@@ -101,7 +101,6 @@ export function VoiceDock({ hidden = false }: { hidden?: boolean }) {
       <button ref={spirit.ref} className={`vd-btn vd-orb spirit${spirit.ready ? ' ready' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onClick={click} aria-label={on ? 'Stop voice' : 'Start voice'} title={on ? 'Stop (drag to move)' : 'Talk (drag to move)'}>
         <FreqRing /><span className="vd-glob" aria-hidden /><span className="vd-glob g2" aria-hidden />
-        <span className="spirit-badge">{on ? <Square size={12} fill="currentColor" /> : <Mic size={16} strokeWidth={2.4} />}</span>
       </button>
     </div>
   );

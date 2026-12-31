@@ -233,11 +233,10 @@ function Detail({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m
           <span className="hand"><Typed text={inr(e.amount_paise)} play={fresh(e.at)} delay={e.text.length} /></span>
         </div>
       ))}
-      {!rows.length && <div className="gx-dr"><span /><span className="hint">{head == null ? 'Upar koi line ya 1–4 dabao, ya bolo' : 'Abhi koi entry nahi — bolo ya likho'}</span><span /></div>}
       {head != null && (
         <form className="gx-dr add" onSubmit={e => { e.preventDefault(); add(); }}>
           <span />
-          <span><input className="line" placeholder="kya (chai, Ashok advance…)" value={text} aria-label="Particular" onChange={e => setText(e.target.value)} /></span>
+          <span><input className="line" value={text} aria-label="Particular" onChange={e => setText(e.target.value)} /></span>
           <span><input className="line amt" placeholder="₹" inputMode="numeric" value={amt} aria-label="Amount" onChange={e => setAmt(e.target.value)} /><button type="submit" className="x ok" aria-label="Jodo"><Plus size={13} /></button></span>
         </form>
       )}
