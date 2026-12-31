@@ -11,7 +11,10 @@ type Item = { head?: string; text?: string; amount?: number };
 const rs = (p: number) => `${p < 0 ? 'minus ' : ''}${inr(Math.abs(p))}`; // spoken: the minus must be heard
 // The same add twice within this time is one entry heard twice (the owner repeated it while she was slow).
 const SAME_ADD_MS = 20_000;
-let lastAdd: { key: string; at: number } | null = null;
+// Gemini sometimes sends one sentence as two calls worded differently ("Counter sale" / "Dedh lakh counter"):
+// same lines and amounts this soon is the same entry, whatever the text.
+const SAME_AMOUNT_MS = 8_000;
+let lastAdd: { key: string; amounts: string; at: number } | null = null;
 const headOf = (k?: string): Head | null => (k ? (HEAD_KEYS as Record<string, Head>)[k.trim().toLowerCase()] ?? (Number(k) >= 1 && Number(k) <= 8 ? Number(k) as Head : null) : null);
 
 async function open(head?: Head) {
@@ -51,11 +54,13 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       }
       if (!rows.length) return { ok: false, say: 'Kitna likhun?' };
       const key = date + JSON.stringify(rows.map(r => [r.head, r.amount_paise, r.text.toLowerCase()]).sort());
-      if (!a.again && lastAdd?.key === key && Date.now() - lastAdd.at < SAME_ADD_MS) {
+      const amounts = date + JSON.stringify(rows.map(r => [LABEL[r.head], r.amount_paise]).sort());
+      const since = lastAdd ? Date.now() - lastAdd.at : Infinity;
+      if (!a.again && lastAdd && ((lastAdd.key === key && since < SAME_ADD_MS) || (lastAdd.amounts === amounts && since < SAME_AMOUNT_MS))) {
         await open(rows[rows.length - 1].head);
         return { ok: true, say: 'Ye pehle hi likh diya.' };
       }
-      lastAdd = { key, at: Date.now() };
+      lastAdd = { key, amounts, at: Date.now() };
       await open(rows[rows.length - 1].head);
       const { rows: saved } = await api.galla.add(date, rows);
       pushUndo(`Galla: ${rows.map(r => r.text).join(', ')} hata`, () => Promise.all(saved.map(e => api.galla.del(e.id))).then(() => refreshGalla(date)));

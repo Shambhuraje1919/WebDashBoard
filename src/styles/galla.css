@@ -487,3 +487,7 @@
 /* boundary round the whole page: an ink frame drawn on the paper, like the sketch */
 .galla.gx { border: 3px solid var(--k) !important; border-radius: 6px; }
 .gx-top { border-radius: 3px 3px 0 0; }
+/* ॥ श्री ॥ at the head of the page, as in the paper register */
+.gx-shri { margin: 0; padding: 8px 0 0; text-align: center; font-family: Kalam, cursive; font-size: 20px; font-weight: 700; line-height: 1.2; color: #B3261E; letter-spacing: .06em; }
+.gx-shri + .gx-top { min-height: 52px; padding-top: 2px; }
+.gx-dr.add, .gx-dr.hd { background: #FBFAF5 !important; }

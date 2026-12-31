@@ -118,6 +118,7 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
 
   return (
     <section className="galla gx" aria-label="Cash book">
+      <p className="gx-shri redink" aria-hidden="true">॥ श्री ॥</p>
       <div className="gx-top">
         <h1>Receipt &amp; Payment Statement</h1>
         <div className="galla-date">
@@ -125,7 +126,7 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
           <input type="date" value={date} aria-label="Tarikh" onChange={e => setDate(e.target.value)} />
           <button type="button" aria-label="Agla din" onClick={() => setDate(shift(date, 1))}>›</button>
         </div>
-        <details className="gx-more">
+        <details className="gx-more" onToggle={e => { if ((e.currentTarget as HTMLDetailsElement).open) prepXlsx(g).catch(() => {}); }}>
           <summary aria-label="Is page ke options" title="Options"><MoreVertical size={20} /></summary>
           <div className="gx-more-pop"><CashBookMenu toast={toast} /></div>
         </details>
@@ -158,13 +159,6 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
 
       {showCount ? <div data-zone="N"><Count g={g} onSave={saveDay} /></div> : <div data-zone="E"><Detail g={g} head={head} toast={toast} /></div>}
 
-      {s.diff ? (
-        <div className="gbox">
-          <b style={{ color: 'var(--brown)', fontSize: 18 }}>{s.diff > 0 ? 'Extra cash' : 'Short cash'} {inr(Math.abs(s.diff))}</b>
-          <span>{s.diff > 0 ? 'Ye paisa kahan se aaya? Shayad likhna bhool gaye.' : 'Paisa kahan gaya? Koi kharcha likhna bhool gaye?'} Bolo, ya yahan likho:</span>
-          <Reason value={g.day.extra_note ?? ''} onSave={v => saveDay({ extra_note: v })} />
-        </div>
-      ) : null}
 
     </section>
   );
@@ -241,17 +235,12 @@ function Count({ g, onSave }: { g: GallaData; onSave: (p: Parameters<typeof api.
   );
 }
 
-function Reason({ value, onSave }: { value: string; onSave: (v: string) => void }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  return <input className="line" placeholder="jaise: Ramesh ka udhaar wapas" value={v} aria-label="Kahan se aaya" onChange={e => setV(e.target.value)} onBlur={() => v !== value && onSave(v)} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />;
-}
 
 /** Preview Excel sheet: the exact sheet the Excel file holds, shown like a spreadsheet, with Share and Download. */
 function Preview({ g, toast }: { g: GallaData; toast: (m: string) => void }) {
   const [sh, setSh] = useState<SheetData | null>(null);
   const close = () => useStore.setState({ gallaPreview: false });
-  useEffect(() => { api.galla.sheet(g.date).then(setSh).catch(e => { toast(e.message); close(); }); }, [g.date, g.entries.length, g.day]);
+  useEffect(() => { api.galla.sheet(g.date).then(setSh).catch(e => { toast(e.message); close(); }); prepXlsx(g); }, [g.date, g.entries.length, g.day]);
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && close(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k); }, []);
   const cols = sh ? sh.widths.length : 4;
   const show = (c: SheetCell) => (c.v == null ? '' : typeof c.v === 'number' && c.num ? c.v.toLocaleString('en-IN') : String(c.v));
@@ -260,7 +249,7 @@ function Preview({ g, toast }: { g: GallaData; toast: (m: string) => void }) {
       <div className="gprev-bar">
         <button type="button" onClick={close}>‹ Wapas</button>
         <b className="gprev-name">{sh?.name ?? 'Excel'}</b>
-        <button type="button" className="blue" onClick={() => shareXlsx(g.date, toast)}>Share</button>
+        <button type="button" className="blue" onClick={() => shareXlsx(g, toast)}>Share</button>
       </div>
       {!sh ? <p className="gprev-load">Sheet ban rahi hai…</p> : (
         <div className="xl">
@@ -280,22 +269,39 @@ function Preview({ g, toast }: { g: GallaData; toast: (m: string) => void }) {
       )}
       <div className="gprev-actions">
         <button type="button" onClick={() => api.galla.xlsx(g.date).catch(e => toast(e.message))}><FileDown size={16} /> Download</button>
-        <button type="button" className="blue" onClick={() => shareXlsx(g.date, toast)}><Share2 size={16} /> Share Excel</button>
+        <button type="button" className="blue" onClick={() => shareXlsx(g, toast)}><Share2 size={16} /> Share Excel</button>
       </div>
     </div>
   );
 }
 
-/** Share the day's Excel file (WhatsApp etc. from the phone's share sheet). Where files can't be shared, it downloads. */
-async function shareXlsx(date: string, toast: (m: string) => void) {
+/** The day's Excel file, fetched ahead (when the ⋮ menu or the preview opens): the phone only lets a page share
+ * right after a tap, and waiting for the server first made Android answer "Permission denied". */
+let ready: { key: string; file: Promise<File> } | null = null;
+function prepXlsx(g: GallaData) {
+  const key = `${g.date}|${g.entries.length}|${JSON.stringify(g.day)}|${g.entries.reduce((a, e) => a + e.amount_paise, 0)}`;
+  if (ready?.key !== key) {
+    const file = api.galla.xlsxBlob(g.date).then(b => new File([b], `cash-book-${g.date}.xlsx`, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    file.catch(() => { if (ready?.key === key) ready = null; });
+    ready = { key, file };
+  }
+  return ready.file;
+}
+
+/** Share the day's Excel file (WhatsApp etc. from the phone's share sheet). Where the phone won't share it, it downloads. */
+async function shareXlsx(g: GallaData, toast: (m: string) => void) {
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
+  const fallback = () => api.galla.xlsx(g.date).then(() => toast('Excel download ho gayi — WhatsApp mein file bhej do')).catch(e => toast(e.message));
+  if (!nav.share || !window.isSecureContext) return void fallback(); // http:// pages can't share at all
   try {
-    const blob = await api.galla.xlsxBlob(date);
-    const file = new File([blob], `cash-book-${date}.xlsx`, { type: blob.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    if (nav.canShare?.({ files: [file] }) && nav.share) return void await nav.share({ files: [file], title: `Cash Book ${fmtDate(date)}` });
-    await api.galla.xlsx(date);
-    toast('Excel download ho gayi — WhatsApp me file bhej do');
-  } catch (e) { if ((e as Error).name !== 'AbortError') toast((e as Error).message); }
+    const file = await prepXlsx(g);
+    if (!nav.canShare?.({ files: [file] })) return void fallback(); // this phone won't share .xlsx files
+    await nav.share({ files: [file], title: `Cash Book ${fmtDate(g.date)}` });
+  } catch (e) {
+    const n = (e as Error).name;
+    if (n === 'AbortError') return; // closed the share sheet
+    fallback(); // NotAllowedError ("Permission denied") and others: still get the file
+  }
 }
 
 /** The ☰ menu's cash-book items: Excel, share, preview, close the day. */
@@ -318,7 +324,7 @@ function CashBookMenu({ toast }: { toast: (m: string) => void }) {
   return (
     <>
       <button className="gmenu-row" onClick={e => { shut(e); useStore.setState({ gallaPreview: true }); }}><span>Preview Excel sheet</span><Eye size={16} /></button>
-      <button className="gmenu-row" onClick={e => { shut(e); shareXlsx(g.date, toast); }}><span>Share Excel sheet</span><Share2 size={16} /></button>
+      <button className="gmenu-row" onClick={e => { shut(e); shareXlsx(g, toast); }}><span>Share Excel sheet</span><Share2 size={16} /></button>
       <button className="gmenu-row" onClick={e => { shut(e); api.galla.xlsx(g.date).catch(er => toast(er.message)); }}><span>Excel download</span><FileDown size={16} /></button>
       {g.day.closed_at
         ? <button className="gmenu-row" onClick={e => { shut(e); reopen(); }}><span>Din dobara kholo <small>(band {time(g.day.closed_at)})</small></span><LockOpen size={16} /></button>

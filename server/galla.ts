@@ -34,7 +34,9 @@ export function gallaRoutes() {
   r.post('/entry', (req, res) => {
     const b = req.body ?? {}, date = isDate(b.date) ? b.date : today();
     const rows = (Array.isArray(b.rows) ? b.rows : [b]) as { head?: unknown; text?: unknown; amount_paise?: unknown; id?: string }[];
-    const by = (req as any).user?.name as string | undefined;
+    // who wrote it, only for staff: the owner's own lines need no name
+    const u = (req as any).user as { name?: string; role?: string } | undefined;
+    const by = u?.role === 'Staff' ? u.name : undefined;
     const out: GallaEntry[] = [];
     for (const x of rows) {
       const head = Number(x.head) as Head, amt = money(x.amount_paise);
@@ -83,7 +85,7 @@ export function gallaRoutes() {
     ws.eachRow({ includeEmpty: true }, (row, n) => {
       const cells = [];
       for (let c = 1; c <= ws.columnCount; c++) {
-        const cell = row.getCell(c), v = cell.value as unknown;
+        const cell = row.getCell(c), v = cell.isMerged && cell.master !== cell ? null : cell.value as unknown; // a merge shows once
         const val = v == null || v === '' ? null : typeof v === 'number' ? v : String(v);
         const line = cell.border?.bottom?.style;
         cells.push({ v: val, ...(cell.font?.bold || row.font?.bold ? { b: true } : {}), ...(typeof val === 'number' && cell.numFmt ? { num: true } : {}), ...(line === 'thin' || line === 'double' ? { line } : {}) });
@@ -113,6 +115,10 @@ async function gallaBook(date: string) {
     return row;
   };
   const [y, m, dd] = date.split('-');
+  const shri = ws.addRow(['॥ श्री ॥']);
+  ws.mergeCells(shri.number, 1, shri.number, 4);
+  shri.getCell(1).alignment = { horizontal: 'center' };
+  shri.font = { bold: true, size: 13, color: { argb: 'FFB3261E' } };
   ws.addRow([profile.get().shop_name || 'Cash Book']).font = { bold: true, size: 14 };
   ws.addRow(['Receipt & Payment Statement', null, 'Date', `${dd}/${m}/${y}`]).font = bold;
   add(['', 'Particulars', '₹', '₹'], { b: true, line: true });
