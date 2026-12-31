@@ -160,3 +160,6 @@ html[data-theme='dark'] .gwrap:has(.galla.gx.flat) .gleaf-card { background: #1B
 .galla.gx.flat input.line { -webkit-text-fill-color: var(--c-ink) !important; color: var(--c-ink) !important; }
 .galla.gx.flat input.line::placeholder { -webkit-text-fill-color: var(--c-sub) !important; color: var(--c-sub) !important; opacity: .7; }
 .galla.gx.flat .gx-d.count .gx-dr.hd > span:first-child { font-family: var(--sans) !important; font-size: 11px !important; }
+/* Opening Balance and Closing Balance stand out: bold label and amount. */
+.galla.gx.flat .gx-r.op > span:first-child, .galla.gx.flat .gx-r.cl > span:first-child { font-weight: 700 !important; color: var(--c-olive) !important; }
+.galla.gx.flat .gx-r.op > .hand, .galla.gx.flat .gx-r.cl > .hand { font-weight: 700 !important; font-size: 11px; color: var(--c-ink) !important; }

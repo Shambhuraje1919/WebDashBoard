@@ -182,7 +182,7 @@ function Opening({ s, onSave }: { s: ReturnType<typeof statement>; onSave: (v: n
   const [edit, setEdit] = useState<string | null>(null);
   const done = () => { if (edit != null) { const v = edit.trim() ? paise(edit) : null; if (v == null || v >= 0) onSave(v); } setEdit(null); };
   return edit == null
-    ? <button type="button" className="gx-r tap" aria-label="Opening badlo" title={s.opening_auto ? 'Kal ka closing' : undefined} onClick={() => setEdit(String(s.opening / 100))}><span className="lnk">Opening Balance</span><span className="hand">{inr(s.opening)}</span></button>
+    ? <button type="button" className="gx-r tap op" aria-label="Opening badlo" title={s.opening_auto ? 'Kal ka closing' : undefined} onClick={() => setEdit(String(s.opening / 100))}><span className="lnk">Opening Balance</span><span className="hand">{inr(s.opening)}</span></button>
     : <div className="gx-r"><span>Opening Balance</span><span><input className="line amt" autoFocus inputMode="numeric" value={edit} aria-label="Opening cash" onChange={e => setEdit(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} /></span></div>;
 }
 
