@@ -42,7 +42,8 @@ interface S {
   shopTab: ShopTab;
   galla: GallaData | null; // the day's cash book (Galla page)
   gallaDate: string; // YYYY-MM-DD shown on the Galla page
-  gallaHead: Head; // the statement line whose entries show below it
+  gallaHead: Head | null; // the statement line whose entries show below it (none until tapped / asked)
+  gallaCount: boolean; // the note count shows (tap the cash row, or count by voice)
   registerDate: string | null;
   screen: Screen;
   go: (s: Screen) => void;
@@ -95,7 +96,8 @@ export const useStore = create<S>(set => ({
   shopTab: 'Aaj',
   galla: null,
   gallaDate: new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10),
-  gallaHead: 5,
+  gallaHead: null,
+  gallaCount: false,
   registerDate: null,
   schemeQuery: '',
   activity: null,

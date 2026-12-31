@@ -71,7 +71,7 @@ export function gallaRoutes() {
     const date = isDate(req.query.date) ? req.query.date : today();
     const book = await gallaBook(date);
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="galla-${date}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="cash-book-${date}.xlsx"`);
     res.end(Buffer.from(await book.xlsx.writeBuffer()));
   });
   return r;
@@ -81,7 +81,7 @@ export function gallaRoutes() {
 async function gallaBook(date: string) {
   const d = gallaData(date), s = statement(d);
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Galla', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  const ws = wb.addWorksheet('Cash Book', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
   ws.columns = [{ width: 6 }, { width: 34 }, { width: 14 }, { width: 14 }];
   const rs = (p: number) => Math.round(p / 100);
   const NUM = '#,##,##0';
@@ -95,7 +95,7 @@ async function gallaBook(date: string) {
     return row;
   };
   const [y, m, dd] = date.split('-');
-  ws.addRow([profile.get().shop_name || 'Galla hisaab']).font = { bold: true, size: 14 };
+  ws.addRow([profile.get().shop_name || 'Cash Book']).font = { bold: true, size: 14 };
   ws.addRow(['Receipt & Payment Statement', null, 'Date', `${dd}/${m}/${y}`]).font = bold;
   add(['', 'Particulars', '₹', '₹'], { b: true, line: true });
   add(['A', 'Opening cash balance', null, rs(s.opening)], { b: true });
@@ -105,7 +105,7 @@ async function gallaBook(date: string) {
   for (const h of [5, 6, 7, 8] as Head[]) add([h, HEADS[h], rs(s.heads[h]) || null, null]);
   add(['', 'Closing balance (A+B−C)', null, rs(s.closing)], { b: true, dbl: true });
   if (s.counted != null) {
-    add(['', 'Cash counted in galla', null, rs(s.counted)]);
+    add(['', 'Cash counted', null, rs(s.counted)]);
     add(['', s.diff! >= 0 ? 'Extra' : 'Short', null, rs(Math.abs(s.diff!))], { b: true });
     if (d.day.extra_note) add(['', `Reason: ${d.day.extra_note}`, null, null]);
   }

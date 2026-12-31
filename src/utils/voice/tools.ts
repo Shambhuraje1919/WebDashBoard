@@ -622,7 +622,7 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
       case 'show_page': {
         // Pages change only when the owner asks to see one ("dikhao", "show me").
         const PAGES = { record: 'create', schemes: 'schemes', po: 'po', catalog: 'catalog', shop: 'shop', galla: 'galla', settings: 'settings' } as const;
-        const NAMES = { record: 'Record', schemes: 'Schemes', po: 'PO', catalog: 'Catalog', shop: 'Dukaan', galla: 'Galla', settings: 'Settings' } as const;
+        const NAMES = { record: 'Record', schemes: 'Schemes', po: 'PO', catalog: 'Catalog', shop: 'Dukaan', galla: 'Cash Book', settings: 'Settings' } as const;
         const p = args?.page as keyof typeof PAGES;
         if (!PAGES[p]) return { ok: false, say: 'Kaunsa page: Record, Schemes, PO, Catalog ya Dukaan?' };
         // Dukaan tabs: aaj, stock, udhaar, scheme paisa, register, dukaan (license, dry days).

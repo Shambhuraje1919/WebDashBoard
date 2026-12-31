@@ -864,3 +864,30 @@ button.avatar { border: 0; cursor: pointer; }
 /* voice on with the avatar: no pill behind her; the words get their own bubble */
 .voice-dock.on:has(.vd-orb.spirit.ready) { background: none; border: 0; box-shadow: none; padding: 0; }
 .voice-dock.on:has(.vd-orb.spirit.ready) .vd-text { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 8px 12px; box-shadow: var(--shadow-popover); }
+/* Galla-only app (App.tsx GALLA_ONLY): no menu column / bottom bar */
+.shell.galla-only { grid-template-columns: minmax(0, 1fr); }
+/* Galla-only top bar: logo + menu, as in the sketch */
+.gtop-left { display: flex; align-items: center; gap: 10px; }
+.glogo { width: 38px; height: 38px; border: 2px solid var(--text); border-radius: 6px; display: grid; place-items: center; font-weight: 800; font-size: 18px; overflow: hidden; }
+.glogo img { width: 100%; height: 100%; object-fit: cover; }
+.gmenu { position: relative; }
+.gmenu summary { list-style: none; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; border-radius: 10px; }
+.gmenu summary::-webkit-details-marker { display: none; }
+.gmenu summary:hover { background: var(--row-hover); }
+.gmenu-pop { position: absolute; left: 0; top: 48px; z-index: 40; min-width: 220px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-popover); padding: 6px; display: flex; flex-direction: column; }
+.gmenu-who { display: flex; flex-direction: column; padding: 8px 10px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.gmenu-who span { font-size: 12px; color: var(--text-muted); }
+.gmenu-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 0 10px; border: 0; background: none; color: inherit; font: inherit; border-radius: 8px; cursor: pointer; text-align: left; }
+.gmenu-row:hover { background: var(--row-hover); }
+.topbar-right[hidden] { display: none !important; }
+/* the avatar hops out of the way of what you just opened */
+.voice-dock.hop { animation: dock-hop .45s cubic-bezier(.2, .9, .3, 1.2); }
+@keyframes dock-hop { from { opacity: 0; transform: scale(.6); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .voice-dock.hop { animation: none; } }
+
+/* Small avatar bubble when the page has no blank spot for her */
+.voice-dock.mini .vd-orb.spirit { width: 64px; height: 64px; }
+.voice-dock.mini .vd-orb.spirit .spirit-badge { width: 22px; height: 22px; right: -2px; bottom: -2px; }
+.voice-dock.mini .vd-orb.spirit .spirit-badge svg { width: 11px; height: 11px; }
+.voice-dock.mini .vd-orb canvas { display: none; }
+.voice-dock .vd-orb.spirit { transition: width .3s ease, height .3s ease; }

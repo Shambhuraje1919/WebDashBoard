@@ -46,26 +46,50 @@ export function Galla({ toast }: { toast: (m: string) => void }) {
 
   return (
     <div ref={wrap} className="gwrap" style={flip ? { minHeight: flip.minH } : undefined}>
-      {!g || g.date !== date ? <section className="galla" style={{ minHeight: flip?.minH }}><p className="shri">Loading…</p></section> : <Book g={g} head={head} toast={toast} />}
+      {!g || g.date !== date ? <section className="galla" style={{ minHeight: flip?.minH }}><p className="shri" style={{ padding: 24 }}>Loading…</p></section> : <Book g={g} head={head} toast={toast} />}
       {flip && <PageFlip key={flip.id} spec={flip} onDone={() => setFlip(f => (f?.id === flip.id ? null : f))} />}
     </div>
   );
 }
 
-function Book({ g, head, toast }: { g: GallaData; head: Head; toast: (m: string) => void }) {
+function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: string) => void }) {
   const s = statement(g);
   const date = g.date;
+  const showCount = useStore(st => st.gallaCount);
   const setDate = (d: string) => d && useStore.setState({ gallaDate: d });
-  const pick = (h: Head) => useStore.setState({ gallaHead: h });
+  const pick = (h: Head) => useStore.setState(st => ({ gallaHead: st.gallaHead === h ? null : h, gallaCount: false }));
   const saveDay = (p: Parameters<typeof api.galla.day>[1]) => api.galla.day(date, p).then(d => useStore.setState({ galla: d })).catch(e => toast(e.message));
+  // Whatever just opened (tap or voice) is brought into view, and the avatar steps aside if she covers it.
+  const was = useRef({ head, n: showCount });
+  useEffect(() => {
+    const w = was.current;
+    const zone = head != null && head !== w.head ? 'E' : showCount && !w.n ? 'N' : null;
+    was.current = { head, n: showCount };
+    if (!zone) return;
+    const els = [...document.querySelectorAll<HTMLElement>(`[data-zone="${zone}"]`)];
+    if (!els.length) return;
+    els[els.length - 1].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const t = setTimeout(() => {
+      const rs = els.map(e => e.getBoundingClientRect());
+      const box = { top: Math.max(0, Math.min(...rs.map(r => r.top))), bottom: Math.min(window.innerHeight, Math.max(...rs.map(r => r.bottom))), left: Math.min(...rs.map(r => r.left)), right: Math.max(...rs.map(r => r.right)) };
+      window.dispatchEvent(new CustomEvent('spirit-avoid', { detail: box }));
+    }, 450);
+    return () => clearTimeout(t);
+  }, [head, showCount]);
+  // B and C side by side, like a ledger T: Receipts on the left, Payments on the right.
   const sub = (h: Head) => (
-    <button key={h} type="button" className={`gs sub${head === h ? ' on' : ''}`} aria-expanded={head === h} onClick={() => pick(h)}>
-      <span /><span className="ink">{h} {HEADS[h]}</span><span className="ink">{s.heads[h] ? inr(s.heads[h]) : '—'}</span><span />
+    <button key={h} type="button" className={`t2 sub${head === h ? ' on' : ''}`} aria-expanded={head === h} onClick={() => pick(h)}>
+      <span className="lnk">{h} {HEADS[h]}</span><span className="hand">{s.heads[h] ? inr(s.heads[h]) : '—'}</span>
     </button>
   );
+  const half = (k: 'B' | 'C', label: string, total: number, hs: Head[]) => (
+    <div className="half">
+      <div className="t2 th2"><span><b className="redink">{k}</b> {label}</span><span className="hand">{inr(total)}</span></div>
+      {hs.map(sub)}
+    </div>
+  );
   return (
-    <section className="galla" aria-label="Galla hisaab">
-      <p className="shri redink">॥ श्री ॥</p>
+    <section className="galla" aria-label="Cash book">
       <div className="galla-top">
         <h1>Receipt &amp; Payment Statement</h1>
         <div className="galla-date">
@@ -75,29 +99,31 @@ function Book({ g, head, toast }: { g: GallaData; head: Head; toast: (m: string)
         </div>
       </div>
 
-      <div className="led">
-        <div className="gs hd"><span /><span>Particulars</span><span>₹</span><span>₹</span></div>
+      <div className="tbl">
+        <div className="tr th"><span className="m" /><span className="p">Particulars</span><span className="r">₹</span></div>
         <Opening s={s} onSave={v => saveDay({ opening_paise: v })} />
-        <div className="gs grp"><span className="redink">B</span><span className="ink">+ Receipts</span><span /><span className="ink">{inr(s.receipts)}</span></div>
-        {([1, 2, 3, 4] as Head[]).map(sub)}
-        <div className="gs grp"><span className="redink">C</span><span className="ink">− Payments</span><span /><span className="ink">{inr(s.payments)}</span></div>
-        {([5, 6, 7, 8] as Head[]).map(sub)}
-        <div className="gs grp cl"><span /><span className="ink">Closing balance (A+B−C)</span><span /><span className="ink"><span>{inr(s.closing)}</span></span></div>
-        <div className="gs"><span /><span className="ink">Gine (galla count)</span><span /><span className="ink">{s.counted == null ? '—' : inr(s.counted)}</span></div>
+        <div className="tee">
+          <span className="m" />
+          {half('B', 'Receipts', s.receipts, [1, 2, 3, 4])}
+          {half('C', 'Payments', s.payments, [5, 6, 7, 8])}
+        </div>
+        <div className="tr cl"><span className="m" /><span className="p hand"><b>Closing balance</b> <small>(A+B−C)</small></span><span className="r hand"><span className="dbl">{inr(s.closing)}</span></span></div>
+        <button data-zone="N" type="button" className={`tr cash${showCount ? ' on' : ''}`} aria-expanded={showCount} onClick={() => useStore.setState(st => ({ gallaCount: !st.gallaCount, gallaHead: null }))}>
+          <span className="m" /><span className="p"><span className="lnk">Cash counted</span><span className="chev">{showCount ? '▾' : '▸'}</span></span><span className="r hand">{s.counted == null ? '—' : inr(s.counted)}</span>
+        </button>
         {s.diff != null && (
-          <div className="gs" style={{ minHeight: 48, alignItems: 'center' }}><span />
-            <span style={{ fontWeight: 700, color: 'var(--brown)' }}>{s.diff > 0 ? 'Extra' : s.diff < 0 ? 'Short' : 'Barabar'}</span><span />
-            <span>{s.diff ? <span className="circle">{s.diff > 0 ? '+' : '−'}{inr(Math.abs(s.diff))}</span> : <span className="ink">✓</span>}</span>
+          <div className="tr diff"><span className="m" /><span className="p hand"><b>{s.diff > 0 ? 'Extra' : s.diff < 0 ? 'Short' : 'Barabar'}</b></span>
+            <span className="r">{s.diff ? <span className="circle">{s.diff > 0 ? '+' : '−'}{inr(Math.abs(s.diff))}</span> : <span className="hand">✓</span>}</span>
           </div>
         )}
       </div>
 
-      <Entries g={g} head={head} toast={toast} />
-      <Count g={g} onSave={saveDay} />
+      {showCount && <div data-zone="N"><Count g={g} onSave={saveDay} /></div>}
+      {head != null && <div data-zone="E"><Entries g={g} head={head} toast={toast} /></div>}
 
       {s.diff ? (
         <div className="gbox">
-          <b style={{ color: 'var(--brown)', fontSize: 18 }}>{s.diff > 0 ? 'Galla mein extra' : 'Galla mein kam'} {inr(Math.abs(s.diff))}</b>
+          <b style={{ color: 'var(--brown)', fontSize: 18 }}>{s.diff > 0 ? 'Extra cash' : 'Short cash'} {inr(Math.abs(s.diff))}</b>
           <span>{s.diff > 0 ? 'Ye paisa kahan se aaya? Shayad likhna bhool gaye.' : 'Paisa kahan gaya? Koi kharcha likhna bhool gaye?'} Bolo, ya yahan likho:</span>
           <Reason value={g.day.extra_note ?? ''} onSave={v => saveDay({ extra_note: v })} />
         </div>
@@ -109,7 +135,7 @@ function Book({ g, head, toast }: { g: GallaData; head: Head; toast: (m: string)
           {g.day.closed_at ? 'Din band ho gaya' : 'Din band karo'}
         </button>
       </div>
-      {g.day.closed_at && <p className="gclosed ink">— band: {time(g.day.closed_at)}</p>}
+      {g.day.closed_at && <p className="gclosed hand">— band: {time(g.day.closed_at)}</p>}
     </section>
   );
 }
@@ -118,9 +144,9 @@ function Opening({ s, onSave }: { s: ReturnType<typeof statement>; onSave: (v: n
   const [edit, setEdit] = useState<string | null>(null);
   const done = () => { if (edit != null) { const v = edit.trim() ? paise(edit) : null; if (v == null || v >= 0) onSave(v); } setEdit(null); };
   return (
-    <div className="gs grp"><span className="redink">A</span><span className="ink">Opening cash bal.{s.opening_auto && <span className="by"> (kal ka)</span>}</span><span />
-      <span>{edit == null
-        ? <button type="button" className="ink" style={{ border: 0, background: 'none', font: 'inherit', cursor: 'pointer', padding: 0 }} aria-label="Opening badlo" onClick={() => setEdit(String(s.opening / 100))}>{inr(s.opening)}</button>
+    <div className="tr grp"><span className="m redink">A</span><span className="p hand">Opening cash bal.{s.opening_auto && <small> (kal ka)</small>}</span>
+      <span className="r">{edit == null
+        ? <button type="button" className="lnk plain" aria-label="Opening badlo" onClick={() => setEdit(String(s.opening / 100))}>{inr(s.opening)}</button>
         : <input className="line amt" autoFocus inputMode="numeric" value={edit} aria-label="Opening cash" onChange={e => setEdit(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} />}</span>
     </div>
   );
@@ -143,11 +169,11 @@ function Entries({ g, head, toast }: { g: GallaData; head: Head; toast: (m: stri
   };
   return (
     <>
-      <h2 className="ttl"><span>{head} · {HEADS[head]} ki entries</span><small>upar koi line dabao</small></h2>
-      <div className="led top" style={{ background: 'rgba(239,227,166,.25)' }}>
-        <div className="gd hd"><span>Time</span><span>Particulars</span><span>₹</span><span /></div>
+      <h2 className="ttl"><span>{head} · {HEADS[head]}</span><small>upar koi line dabao</small></h2>
+      <div className="gentries">
+        <div className="gd hd"><span>Date</span><span>Particulars</span><span>₹</span><span /></div>
         {rows.map(e => (
-          <div key={e.id} className="gd"><span className="ink">{time(e.at)}</span>
+          <div key={e.id} className="gd"><span className="ink gdate">{e.date.slice(8, 10)}/{e.date.slice(5, 7)}<small>{time(e.at)}</small></span>
             <span className="ink">{e.text}{e.by && <span className="by"> · {e.by}</span>}</span>
             <span className="ink">{inr(e.amount_paise)}</span>
             <button type="button" className="x" aria-label={`${e.text} hatao`} onClick={() => del(e.id)}>×</button>
@@ -172,7 +198,7 @@ function Count({ g, onSave }: { g: GallaData; onSave: (p: Parameters<typeof api.
   const sum = notesTotal(g.day);
   return (
     <>
-      <h2 className="ttl"><span>Galla ginti (closing)</span><small>"500 ke 40, 200 ke 12…"</small></h2>
+      <h2 className="ttl"><span>Cash count (closing)</span><small>"500 ke 40, 200 ke 12…"</small></h2>
       <div className="led top">
         {NOTES.map(n => (
           <div key={n} className="gn"><span className="ink">{n} ×</span>

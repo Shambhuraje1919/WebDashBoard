@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Mic, List, ShoppingCart, Package, Store, BookOpen, Settings as Gear, LogOut } from 'lucide-react';
+import { Mic, List, ShoppingCart, Package, Store, BookOpen, Settings as Gear, LogOut, Menu } from 'lucide-react';
 import { CreateScheme } from './screens/CreateScheme';
 import { Schemes } from './screens/Schemes';
 import { PurchaseOrder } from './screens/PurchaseOrder';
@@ -27,6 +27,8 @@ import { startLive, stopLive } from './utils/live';
 import { startSfx } from './utils/voice/sfx';
 import { ThemeToggle } from './components/ThemeToggle';
 
+// For now the app is only the Galla cash book: no menu, no other pages (set false to bring them back).
+const GALLA_ONLY = true;
 // Pages kept but not in the menu for now (voice can still open them).
 const HIDDEN: Screen[] = ['settings', 'catalog', 'po'];
 const NAV = [
@@ -35,7 +37,7 @@ const NAV = [
   { id: 'po' as Screen, label: 'PO', title: 'Purchase Order', icon: ShoppingCart },
   { id: 'catalog' as Screen, label: 'Catalog', title: 'Catalog', icon: Package },
   { id: 'shop' as Screen, label: 'Dukaan', title: 'Dukaan', icon: Store },
-  { id: 'galla' as Screen, label: 'Galla', title: 'Galla hisaab', icon: BookOpen },
+  { id: 'galla' as Screen, label: 'Cash Book', title: 'Cash Book', icon: BookOpen },
   { id: 'settings' as Screen, label: 'Settings', title: 'Settings', icon: Gear },
 ];
 
@@ -79,6 +81,8 @@ export default function App() {
   // Staff never land on owner pages (Settings, Record), even from an old saved screen.
   useEffect(() => { if (user?.role === 'Staff' && (screen === 'settings' || screen === 'create' || screen === 'po')) go('shop'); }, [user, screen, go]);
 
+  useEffect(() => { if (GALLA_ONLY && user && screen !== 'galla') go('galla'); }, [user, screen, go]);
+
   const onboarded = useCallback(() => setUser(u => (u ? { ...u, onboarded: true } : u)), []);
 
   async function signOut() {
@@ -92,8 +96,8 @@ export default function App() {
   if (!user) return <Login onIn={setUser} />;
   // One 3D avatar for the whole signed-in app (onboarding too): she moves between the orbs, never reloads.
   const body = user.onboarded === false ? <Onboarding name={user.name} onDone={onboarded} /> : (
-    <div className="shell" data-staff={user.role === 'Staff' ? '' : undefined}>
-      <nav className="rail" aria-label="Main">
+    <div className={`shell${GALLA_ONLY ? ' galla-only' : ''}`} data-staff={user.role === 'Staff' ? '' : undefined}>
+      {!GALLA_ONLY && <nav className="rail" aria-label="Main">
         <div className="logo" title="FreeDive AI">F</div>
         {NAV.filter(n => !HIDDEN.includes(n.id) && (user.role !== 'Staff' || !['settings', 'create', 'po'].includes(n.id))).map(n => (
           <button key={n.id} data-label={n.label} className={`rail-item ${screen === n.id ? 'on' : ''}`} onClick={() => go(n.id)} aria-current={screen === n.id}>
@@ -101,26 +105,38 @@ export default function App() {
             <span>{t(n.label)}</span>
           </button>
         ))}
-      </nav>
+      </nav>}
       <div className="workspace">
         <header className="topbar">
-          <h1>{t(NAV.find(n => n.id === screen)!.title)}</h1>
-          <div className="topbar-right">
+          {GALLA_ONLY ? (
+            <div className="gtop-left">
+              <div className="glogo" title={profile.shop_name || 'FreeDive AI'}>{profile.photo ? <img src={profile.photo} alt="" /> : (profile.shop_name || 'F').slice(0, 1).toUpperCase()}</div>
+              <details className="gmenu">
+                <summary aria-label="Menu"><Menu size={22} /></summary>
+                <div className="gmenu-pop">
+                  <div className="gmenu-who"><b>{profile.shop_name || 'Cash Book'}</b><span>{user.name} · {user.role}</span></div>
+                  <div className="gmenu-row"><span>Day / night</span><ThemeToggle /></div>
+                  <button className="gmenu-row" onClick={signOut}><span>Sign out</span><LogOut size={16} /></button>
+                </div>
+              </details>
+            </div>
+          ) : <h1>{t(NAV.find(n => n.id === screen)!.title)}</h1>}
+          <div className="topbar-right" hidden={GALLA_ONLY}>
             {latency != null && (
               <span className={`latency ${latency < 700 ? 'fast' : latency < 1200 ? 'ok' : 'slow'}`} title="Speech end → first AI audio">
                 ⚡ {latency} ms
               </span>
             )}
             <ThemeToggle />
-            {user.role !== 'Staff' && <WhatsAppButton />}
+            {user.role !== 'Staff' && !GALLA_ONLY && <WhatsAppButton />}
             <span className="role-badge">{user.role}</span>
-            <button className="avatar" title={user.role === 'Staff' ? `${user.name} (Staff)` : profile.owner_name || user.name} aria-label="Profile" onClick={() => { if (user.role === 'Staff') return; useStore.setState({ settingsTab: 'Profile' }); go('settings'); }}>{user.role === 'Staff' ? user.name.slice(0, 1).toUpperCase() : profile.photo ? <img src={profile.photo} alt="" /> : (profile.owner_name || user.name).slice(0, 1).toUpperCase()}</button>
+            <button className="avatar" title={user.role === 'Staff' ? `${user.name} (Staff)` : profile.owner_name || user.name} aria-label="Profile" onClick={() => { if (user.role === 'Staff' || GALLA_ONLY) return; useStore.setState({ settingsTab: 'Profile' }); go('settings'); }}>{user.role === 'Staff' ? user.name.slice(0, 1).toUpperCase() : profile.photo ? <img src={profile.photo} alt="" /> : (profile.owner_name || user.name).slice(0, 1).toUpperCase()}</button>
             {user.role === 'Staff' && <span className="staff-tag">{user.name} · Staff</span>}
             <button className="icon-btn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={16} /></button>
           </div>
         </header>
         <main className="content">
-          <ExpiryBanner />
+          {!GALLA_ONLY && <ExpiryBanner />}
           <UndoToast />
           {/* Keep Record mounted so a live voice session survives switching tabs */}
           <div hidden={screen !== 'create'}><CreateScheme toast={say} /></div>

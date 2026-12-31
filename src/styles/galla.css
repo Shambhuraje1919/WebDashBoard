@@ -81,7 +81,7 @@
 }
 
 /* ---- Page turning (PageFlip.tsx): each leaf is a chain of hinged strips that bends like paper ---- */
-.content > .gwrap { position: relative; max-width: 560px; margin: 0 auto; }
+.content > .gwrap { position: relative; max-width: 760px; margin: 0 auto; }
 .gwrap > .galla { margin: 0; max-width: none !important; }
 .gflip { position: absolute; left: 0; right: 0; perspective: 1900px; perspective-origin: 0% 40%; pointer-events: none; z-index: 5; }
 .gleaf { position: absolute; inset: 0; }
@@ -102,3 +102,171 @@
 .gflip .ink { font-family: Kalam, cursive; color: #1F3A8A; }
 .gflip .redink { font-family: Kalam, cursive; color: #B3261E; }
 .gflip .shri { text-align: center; font-size: 15px; margin-bottom: 0; }
+
+/* Layout as in the boss's sketch: title and date on one line, entries in a yellow frame */
+.galla { padding-top: 0; }
+.galla-top { flex-wrap: nowrap; padding-top: 12px; align-items: center; }
+.galla-top h1 { flex: 1; min-width: 0; font-size: 17px; line-height: 1.15; }
+.galla-date input { width: 118px; font-size: 16px; }
+.galla-date button { width: 28px; }
+.gentries { margin: 0 12px; border: 6px solid #E9E19A; background: #FFFDF2; }
+.gentries .gd.add { background: transparent; }
+.gdate { flex-direction: column; align-items: flex-start !important; justify-content: flex-end; line-height: 1.05; }
+.gdate small { font-size: 11px; color: var(--sepia); font-family: 'Crimson Pro', serif; }
+@media (max-width: 420px) {
+  .galla-top h1 { font-size: 15px; }
+  .galla-date input { width: 108px; font-size: 15px; }
+}
+
+/* ================= Real paper + T table (latest; overrides the rules above) ================= */
+.galla {
+  --ink: #1F3A8A;            /* links: blue pen */
+  --pen: #2A2520;            /* writing: dark ink */
+  --rule: rgba(110, 145, 200, .42);
+  max-width: 760px !important; color: var(--pen); border-radius: 3px; padding-bottom: 32px;
+  background-color: #FBF8EE;
+  background-image:
+    /* edges age darker, like a real sheet */
+    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 62%, rgba(150, 115, 60, .16) 100%),
+    /* big soft blotches */
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.006' numOctaves='3' seed='4'/><feColorMatrix values='0 0 0 0 .55  0 0 0 0 .42  0 0 0 0 .2  0 0 0 .1 0'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>"),
+    /* paper fibres: long thin streaks */
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.9 .012' numOctaves='2' seed='9'/><feColorMatrix values='0 0 0 0 .4  0 0 0 0 .32  0 0 0 0 .2  0 0 0 .07 0'/></filter><rect width='100%25' height='100%25' filter='url(%23f)'/></svg>"),
+    /* fine grain */
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .28  0 0 0 0 .18  0 0 0 .11 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>");
+  box-shadow: 0 1px 2px rgba(60, 40, 10, .25), 0 6px 22px rgba(30, 20, 5, .28), inset 0 0 0 1px rgba(150, 120, 70, .18);
+}
+.galla .ink, .galla .hand { font-family: Kalam, cursive; color: var(--pen); }
+.galla .redink { font-family: Kalam, cursive; color: #B3261E; }
+/* blue = you can tap it */
+.galla .lnk { font-family: Kalam, cursive; color: var(--ink); text-decoration: underline; text-decoration-color: rgba(31, 58, 138, .45); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.galla button.lnk.plain { border: 0; background: none; font-size: inherit; padding: 0; cursor: pointer; }
+.galla-top { margin: 0 14px; padding-top: 16px; border-bottom: 0; }
+.galla-top h1 { font-weight: 700; letter-spacing: .01em; color: #3B2A1A; }
+
+/* the T: one heavy line under the heading, one down before the ₹ column; writing sits on faint ruled lines */
+.tbl { margin: 10px 14px 0; --mw: 34px;
+  background:
+    linear-gradient(90deg, transparent calc(var(--mw) - 4px), rgba(214, 70, 64, .55) calc(var(--mw) - 4px), rgba(214, 70, 64, .55) calc(var(--mw) - 3px), transparent calc(var(--mw) - 3px), transparent calc(var(--mw) - 1px), rgba(214, 70, 64, .55) calc(var(--mw) - 1px), rgba(214, 70, 64, .55) var(--mw), transparent var(--mw)),
+    repeating-linear-gradient(180deg, transparent 0 37px, var(--rule) 37px 38px); }
+.tr { display: grid; grid-template-columns: var(--mw) minmax(0, 1fr) 118px; height: 38px; align-items: end; width: 100%;
+  border: 0; background: none; padding: 0; margin: 0; text-align: left; font: inherit; color: inherit; font-size: 18px; border-radius: 0; }
+.galla button.tr { cursor: pointer; font-size: 18px !important; }
+.tr > * { padding: 0 8px 5px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tr .m { text-align: center; font-weight: 700; padding-left: 0; padding-right: 4px; }
+.tr .p { display: flex; align-items: baseline; gap: 8px; }
+.tr .p .amt { margin-left: auto; font-family: Kalam, cursive; color: var(--pen); font-size: 17px; }
+.tr .p small { font-family: 'Crimson Pro', serif; color: var(--sepia); font-size: 13px; }
+.tr .r { border-left: 2px solid #5B3A22; text-align: right; align-self: stretch; display: flex; align-items: flex-end; justify-content: flex-end; font-family: Kalam, cursive; }
+.tr.th { font-size: 12px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: #5B3A22; border-bottom: 2px solid #5B3A22; align-items: center; }
+.tr.th > * { padding-bottom: 0; }
+.tr.th .r { justify-content: center; align-items: center; }
+.tr.grp .p { font-weight: 700; }
+.tr.sub .p { padding-left: 22px; font-size: 17px; }
+.tr .chev { color: var(--ink); font-size: 13px; }
+.tr.sub:hover, .tr.grp:hover, .tr.cash:hover { background: rgba(31, 58, 138, .05); }
+.tr.sub.on, .tr.cash.on { background: rgba(233, 225, 154, .55); }
+.tr.cl .dbl { font-weight: 700; text-decoration: underline double var(--pen); text-underline-offset: 4px; }
+.tr.diff { height: 46px; align-items: center; }
+.tr.diff > * { padding-bottom: 0; }
+.tr.diff .r { align-items: center; overflow: visible; }
+
+/* entries (yellow frame) and note count: same paper, same ruling, no blue except links */
+.gentries, .galla .led.top { background-image: repeating-linear-gradient(180deg, transparent 0 35px, var(--rule) 35px 36px); }
+.gentries { background-color: rgba(255, 253, 235, .6); }
+.gd, .gn { border-bottom: 0; }
+.gd > :first-child, .gn > :first-child { border-right: 2px solid rgba(214, 70, 64, .55); }
+.gd > :nth-child(3), .gn > :last-child { border-left: 2px solid #5B3A22; }
+.gd.hd, .gn.hd { border-bottom: 2px solid #5B3A22; }
+
+@media (max-width: 600px) {
+  .content:has(> .gwrap) { padding-left: 0; padding-right: 0; }
+  .galla { border-radius: 0; }
+  .tr { grid-template-columns: var(--mw) minmax(0, 1fr) 96px; font-size: 17px; }
+  .galla button.tr { font-size: 17px !important; }
+  .tr.sub .p { padding-left: 12px; font-size: 16px; }
+  .tr .p .amt { font-size: 16px; }
+}
+/* every line of the book is exactly one ruled line (40px), buttons included, so writing sits on the lines and the T never breaks */
+.tbl { background-size: auto, auto; }
+.tbl { background-image:
+    linear-gradient(90deg, transparent calc(var(--mw) - 4px), rgba(214, 70, 64, .55) calc(var(--mw) - 4px), rgba(214, 70, 64, .55) calc(var(--mw) - 3px), transparent calc(var(--mw) - 3px), transparent calc(var(--mw) - 1px), rgba(214, 70, 64, .55) calc(var(--mw) - 1px), rgba(214, 70, 64, .55) var(--mw), transparent var(--mw)),
+    repeating-linear-gradient(180deg, transparent 0 39px, var(--rule) 39px 40px); }
+.tr, .galla button.tr { height: 40px; min-height: 0 !important; max-height: 40px; margin: 0 !important; box-shadow: none; outline-offset: -2px; }
+.tr.diff { height: 80px; max-height: 80px; }
+.gentries, .galla .led.top { background-image: repeating-linear-gradient(180deg, transparent 0 39px, var(--rule) 39px 40px); }
+.gd, .gn { height: 40px; min-height: 0; }
+.gd.hd, .gn.hd { height: 40px; }
+/* the sheet fills the screen */
+.galla { min-height: calc(100dvh - var(--topbar-h, 56px) - 24px); box-sizing: border-box; }
+@media (max-width: 600px) { .galla { min-height: calc(100dvh - var(--topbar-h, 56px)); } .content:has(> .gwrap) { padding-top: 0; padding-bottom: 0; } }
+
+/* ================= Notebook rhythm: everything sits on 40px ruled lines, one margin down the page ================= */
+.galla { --line: 40px; --mw: 52px; --pad: 14px; padding: 0 0 var(--line) !important; line-height: 1.2; }
+/* the page's own ruling + double red margin line, from the very top, under everything */
+.galla { background-image:
+    linear-gradient(90deg, transparent calc(var(--pad) + var(--mw) - 5px), rgba(214, 70, 64, .5) calc(var(--pad) + var(--mw) - 5px), rgba(214, 70, 64, .5) calc(var(--pad) + var(--mw) - 4px), transparent calc(var(--pad) + var(--mw) - 4px), transparent calc(var(--pad) + var(--mw) - 2px), rgba(214, 70, 64, .5) calc(var(--pad) + var(--mw) - 2px), rgba(214, 70, 64, .5) calc(var(--pad) + var(--mw) - 1px), transparent calc(var(--pad) + var(--mw) - 1px)),
+    repeating-linear-gradient(180deg, transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)),
+    radial-gradient(ellipse 120% 90% at 50% 45%, transparent 62%, rgba(150, 115, 60, .16) 100%),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='600' height='600'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.006' numOctaves='3' seed='4'/><feColorMatrix values='0 0 0 0 .55  0 0 0 0 .42  0 0 0 0 .2  0 0 0 .1 0'/></filter><rect width='100%25' height='100%25' filter='url(%23b)'/></svg>"),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='400' height='400'><filter id='f'><feTurbulence type='fractalNoise' baseFrequency='.9 .012' numOctaves='2' seed='9'/><feColorMatrix values='0 0 0 0 .4  0 0 0 0 .32  0 0 0 0 .2  0 0 0 .07 0'/></filter><rect width='100%25' height='100%25' filter='url(%23f)'/></svg>"),
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .28  0 0 0 0 .18  0 0 0 .11 0'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"); }
+
+/* heading: two lines tall */
+.galla-top { height: calc(var(--line) * 2); margin: 0 var(--pad); padding: 0 0 6px var(--mw); box-sizing: border-box; align-items: flex-end; }
+/* section titles: one line, starting one blank line below the block above */
+.galla .ttl { height: var(--line); margin: var(--line) var(--pad) 0; padding-left: var(--mw); align-items: flex-end; padding-bottom: 6px; box-sizing: border-box; }
+/* tables: lines only, the page draws the ruling and the margin */
+.tbl { margin: 0 var(--pad); background: none !important; }
+.tr { grid-template-columns: var(--mw) minmax(0, 1fr) 118px; }
+.gd { grid-template-columns: var(--mw) minmax(0, 1fr) 82px 36px; height: var(--line); } /* ₹ line lands where the table's does: 82 + 36 = 118 */
+.gn { grid-template-columns: var(--mw) minmax(0, 1fr) 118px; height: var(--line); }
+.gd > :first-child, .gn > :first-child { border-right: 0 !important; }
+.gd > :nth-child(4) { padding: 0; display: flex; align-items: flex-end; justify-content: center; }
+.gd .x { width: 36px; height: 36px; }
+.galla .led.top { margin: 0 var(--pad); border: 0 !important; background: none; }
+.gentries { margin: 0 var(--pad); border: 0 !important; box-shadow: inset 0 0 0 5px #E9E19A; background-color: rgba(255, 252, 220, .45);
+  background-image: repeating-linear-gradient(180deg, transparent 0 calc(var(--line) - 1px), var(--rule) calc(var(--line) - 1px) var(--line)); }
+.gentries .gd.add { padding: 0; }
+.gentries .gd.add > :first-child { padding-left: 8px; }
+/* Extra / Short note: lines of writing, outline drawn without taking space */
+.gbox { margin: var(--line) var(--pad) 0; padding: 0 12px 0 var(--mw); border: 0 !important; outline: 2px dashed rgba(179, 38, 30, .7); outline-offset: -2px; background: rgba(179, 38, 30, .035); gap: 0; line-height: var(--line); font-size: 16px; }
+.gbox > * { line-height: var(--line); }
+.gbox input.line { height: var(--line); min-height: 0; }
+/* buttons: one line tall, one blank line above */
+.gbtns { margin: var(--line) var(--pad) 0; padding-left: var(--mw); gap: 12px; }
+.gbtn { min-height: 0; height: var(--line); padding: 0 12px; font-size: 16px; }
+.gclosed { margin: 0 var(--pad); height: var(--line); line-height: var(--line); transform: none; padding-right: 8px; }
+/* page-turn leaves: same ruling and margin as the page */
+.gpaper { background:
+  linear-gradient(90deg, transparent 61px, rgba(214, 70, 64, .5) 61px 62px, transparent 62px 64px, rgba(214, 70, 64, .5) 64px 65px, transparent 65px),
+  repeating-linear-gradient(180deg, transparent 0 39px, rgba(110, 145, 200, .42) 39px 40px), #FBF8EE; }
+@media (max-width: 600px) {
+  .galla { --mw: 40px; --pad: 10px; }
+  .tr { grid-template-columns: var(--mw) minmax(0, 1fr) 96px; }
+  .gd { grid-template-columns: var(--mw) minmax(0, 1fr) 64px 32px; }
+  .gd .x { width: 32px; }
+  .gn { grid-template-columns: var(--mw) minmax(0, 1fr) 96px; }
+  .gpaper { background:
+    linear-gradient(90deg, transparent 45px, rgba(214, 70, 64, .5) 45px 46px, transparent 46px 48px, rgba(214, 70, 64, .5) 48px 49px, transparent 49px),
+    repeating-linear-gradient(180deg, transparent 0 39px, rgba(110, 145, 200, .42) 39px 40px), #FBF8EE; }
+}
+/* entry rows: every cell writes on the line */
+.gd > * { align-self: stretch !important; display: flex; align-items: flex-end; padding-bottom: 6px; }
+.gd > :nth-child(2) > input, .gd > :nth-child(3) > input { width: 100%; }
+
+/* ===== B | C as a ledger T: heading bar across, one line down the middle ===== */
+.tee { display: grid; grid-template-columns: var(--mw) minmax(0, 1fr) minmax(0, 1fr); }
+.tee .half { min-width: 0; }
+.tee .half + .half { box-shadow: inset 2px 0 0 #5B3A22; }
+.t2 { display: flex; justify-content: space-between; align-items: flex-end; gap: 6px; height: var(--line); padding: 0 8px 6px 10px; box-sizing: border-box;
+  width: 100%; margin: 0; border: 0; background: none; font: inherit; color: var(--pen); text-align: left; min-height: 0; white-space: nowrap; }
+.t2 > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.t2.th2 { box-shadow: inset 0 -2px 0 #5B3A22; font-family: Kalam, cursive; font-size: 19px; }
+.tee .half + .half .t2.th2 { box-shadow: inset 0 -2px 0 #5B3A22, inset 2px 0 0 #5B3A22; }
+.t2.sub { cursor: pointer; font-size: 16px; }
+.t2.sub:hover, .t2.sub.on { background: rgba(31, 58, 138, .07); }
+.t2.sub.on .lnk { font-weight: 700; }
+@media (max-width: 600px) { .t2 { padding: 0 5px 6px 6px; } .t2.sub { font-size: 14px; } .t2.th2 { font-size: 16px; } }
+.galla .t2 { height: var(--line) !important; min-height: 0 !important; margin: 0 !important; line-height: 1.2; }
+.tee .half { display: flex; flex-direction: column; gap: 0; }

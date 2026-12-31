@@ -26,7 +26,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const spoken = (d: string) => { const [y, m, day] = d.split('-').map(Number); return `${day} ${MONTHS[m - 1]}${y !== new Date().getFullYear() ? ` ${y}` : ''}`; };
 
 export const SHOP_ACTIVITY: Record<string, string> = {
-  record_sale: 'Bikri likh raha hai…', stock: 'Stock dekh raha hai…', udhaar: 'Udhaar khata…', galla: 'Galla likh raha hai…', scheme_money: 'Scheme ka hisaab…',
+  record_sale: 'Bikri likh raha hai…', stock: 'Stock dekh raha hai…', udhaar: 'Udhaar khata…', galla: 'Cash book likh rahi hai…', scheme_money: 'Scheme ka hisaab…',
   briefing: 'Report bana raha hai…', settings: 'Settings…', cheapest_supplier: 'Rate dekh raha hai…', shop_info: 'Likh raha hai…', show_register: 'Register khol raha hai…',
 };
 

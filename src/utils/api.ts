@@ -111,7 +111,7 @@ export const api = {
       const r = await req(`/api/galla/xlsx?date=${date}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(await r.blob()); a.download = `galla-${date}.xlsx`; a.click();
+      a.href = URL.createObjectURL(await r.blob()); a.download = `cash-book-${date}.xlsx`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     },
   },

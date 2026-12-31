@@ -13,9 +13,10 @@ const M = 52; // keep the frequency ring on screen
 type Pos = { x: number; y: number }; // orb centre, in viewport px
 
 const loadPos = (): Pos | null => { try { return JSON.parse(localStorage.getItem('vd-pos') || 'null'); } catch { return null; } };
-const clamp = (p: Pos): Pos => ({
-  x: Math.min(Math.max(p.x, R + M), window.innerWidth - R - M),
-  y: Math.min(Math.max(p.y, R + 60 + M), window.innerHeight - R - M),
+const MINI = 32, MM = 14; // small size: when every spot on the page has writing under her
+const clamp = (p: Pos, r = R, m = M): Pos => ({
+  x: Math.min(Math.max(p.x, r + m), window.innerWidth - r - m),
+  y: Math.min(Math.max(p.y, r + 60 + m), window.innerHeight - r - m),
 });
 
 /** Voice on every page: the assistant can move between Record, PO, Schemes and Catalog while you talk. Drag the glob to move it. */
@@ -25,6 +26,7 @@ export function VoiceDock({ hidden = false }: { hidden?: boolean }) {
   const on = voice !== 'off' && voice !== 'error';
   const [pos, setPos] = useState<Pos | null>(loadPos);
   const [dragging, setDragging] = useState(false);
+  const [mini, setMini] = useState(false);
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const justDragged = useRef(false);
   const [, force] = useState(0);
@@ -40,7 +42,7 @@ export function VoiceDock({ hidden = false }: { hidden?: boolean }) {
     const d = drag.current; if (!d) return;
     const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
     if (!d.moved && Math.hypot(dx, dy) < 6) return;
-    d.moved = true; setDragging(true);
+    d.moved = true; setDragging(true); setMini(false);
     setPos(clamp({ x: d.ox + dx, y: d.oy + dy }));
   };
   const up = () => {
@@ -52,15 +54,46 @@ export function VoiceDock({ hidden = false }: { hidden?: boolean }) {
     on ? rt.stop() : rt.start();
   };
 
-  const p = pos && clamp(pos);
+  // A page asks her to step aside ("spirit-avoid" with a screen box): if she covers it, hop to a free corner.
+  const [hop, setHop] = useState(0);
+  useEffect(() => {
+    const away = (e: Event) => {
+      const a = (e as CustomEvent<{ top: number; bottom: number; left: number; right: number }>).detail;
+      const me = document.querySelector('.vd-orb')?.getBoundingClientRect();
+      if (!a || !me) return;
+      type Box = { top: number; bottom: number; left: number; right: number };
+      const over = (b: Box, x: number, y: number, r = R) => Math.max(0, Math.min(x + r, b.right) - Math.max(x - r, b.left)) * Math.max(0, Math.min(y + r, b.bottom) - Math.max(y - r, b.top));
+      const mr = me.width / 2;
+      if (!over(a, me.left + mr, me.top + mr, mr)) return;
+      // Everything written on the page counts too (less than the part just opened), so she lands on blank paper.
+      const ink = [...document.querySelectorAll<HTMLElement>('.content :is(h1, h2, button, input, a, .lnk, .amt, .p, .r, .m, .ttl, .t2 > *, .gd > *, .gn > *)')]
+        .map(e => e.getBoundingClientRect()).filter(r => r.width && r.height && r.bottom > 0 && r.top < window.innerHeight);
+      const pick = (r: number, m: number) => {
+        const W = window.innerWidth, H = window.innerHeight, spots: Pos[] = [];
+        for (let y = H - r - m; y >= r + 60 + m; y -= 40) spots.push({ x: W - r - m, y }, { x: r + m, y });
+        const cost = (s: Pos) => ({ hide: over(a, s.x, s.y, r), ink: ink.reduce((t, b) => t + over(b, s.x, s.y, r), 0), far: Math.hypot(s.x - me.left - mr, s.y - me.top - mr) });
+        return spots.map(s => clamp(s, r, m)).map(s => ({ s, c: cost(s) })).sort((p, q) => (p.c.hide * 8 + p.c.ink + p.c.far) - (q.c.hide * 8 + q.c.ink + q.c.far))[0];
+      };
+      // Full size if some spot leaves the writing clear, otherwise a small bubble in the best corner.
+      const big = pick(R, M);
+      const small = big.c.hide + big.c.ink > (2 * R) ** 2 * 0.06;
+      const best = small ? pick(MINI, MM).s : big.s;
+      setMini(small); setPos(best); setHop(h => h + 1);
+    };
+    window.addEventListener('spirit-avoid', away);
+    return () => window.removeEventListener('spirit-avoid', away);
+  }, []);
+
+  const rr = mini ? MINI : R;
+  const p = pos && clamp(pos, rr, mini ? MM : M);
   const left = p ? p.x < window.innerWidth / 2 : false;
   const style: React.CSSProperties | undefined = p ? {
-    bottom: window.innerHeight - p.y - R, top: 'auto',
-    ...(left ? { left: p.x - R, right: 'auto' } : { right: window.innerWidth - p.x - R, left: 'auto' }),
+    bottom: window.innerHeight - p.y - rr, top: 'auto',
+    ...(left ? { left: p.x - rr, right: 'auto' } : { right: window.innerWidth - p.x - rr, left: 'auto' }),
   } : undefined;
 
   return (
-    <div className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left ? 'left' : ''} ${dragging ? 'dragging' : ''}`} style={style} role="region" aria-label="Voice assistant" hidden={hidden}>
+    <div key={hop} className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left ? 'left' : ''} ${dragging ? 'dragging' : ''}${hop ? ' hop' : ''}${mini ? ' mini' : ''}`} style={style} role="region" aria-label="Voice assistant" hidden={hidden}>
       {on && <span className="vd-text"><b>{LABEL[voice] ?? ''}</b>{last && <span className="small muted">{last.who === 'ai' ? '' : 'You: '}{last.text}</span>}</span>}
       {voice === 'speaking' && <button className="vd-btn vd-hush" onClick={() => rt.interrupt()} aria-label="Stop talking" title="Ruko"><Hand size={18} /></button>}
       <button ref={spirit.ref} className={`vd-btn vd-orb spirit${spirit.ready ? ' ready' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}

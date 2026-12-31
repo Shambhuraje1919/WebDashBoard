@@ -13,8 +13,9 @@ const headOf = (k?: string): Head | null => (k ? (HEAD_KEYS as Record<string, He
 
 async function open(head?: Head) {
   const st = useStore.getState();
-  if (st.screen !== 'galla') { await pointAt(find('.rail-item', 'Galla')); st.go('galla'); await new Promise(r => setTimeout(r, 150)); }
-  if (head) useStore.setState({ gallaHead: head });
+  if (st.screen !== 'galla') { await pointAt(find('.rail-item', 'Cash Book')); st.go('galla'); await new Promise(r => setTimeout(r, 150)); }
+  // adding to / showing a line opens its group (B receipts 1-4, C payments 5-8) and its entries
+  if (head) useStore.setState({ gallaHead: head, gallaCount: false });
 }
 async function data(): Promise<GallaData> {
   const g = useStore.getState().galla;
@@ -59,7 +60,8 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
     case 'count': {
       const notes: Record<string, number> = {};
       for (const n of a.notes ?? []) if (n.note && n.qty != null) notes[String(n.note)] = Math.round(Number(n.qty));
-      if (!Object.keys(notes).length && a.amount == null) return { ok: false, say: 'Galla mein kitna hai? Note gin ke boliye: 500 ke kitne, 200 ke kitne…' };
+      useStore.setState({ gallaCount: true, gallaHead: null });
+      if (!Object.keys(notes).length && a.amount == null) { await open(); return { ok: false, say: 'Galla mein kitna hai? Note gin ke boliye: 500 ke kitne, 200 ke kitne…' }; }
       await open();
       const g = await api.galla.day(date, Object.keys(notes).length ? { notes, ...(a.amount != null ? { counted_paise: Math.round(a.amount * 100) } : {}) } : { counted_paise: Math.round(Number(a.amount) * 100) });
       useStore.setState({ galla: g });
@@ -81,7 +83,7 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       const h = headOf(a.head) ?? undefined;
       await open(h);
       if (h) await pointAt(find('.gs.sub', HEADS[h]));
-      return { ok: true, say: h ? `${HEADS[h]} ki entries khul gayi.` : 'Galla hisaab khul gaya.' };
+      return { ok: true, say: h ? `${HEADS[h]} ki entries khul gayi.` : 'Cash book khul gayi.' };
     }
     case 'delete': {
       const g = await data();
