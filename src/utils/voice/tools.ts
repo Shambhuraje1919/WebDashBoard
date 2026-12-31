@@ -512,7 +512,7 @@ function catalogStats(a: { brand?: string; category?: string; about?: 'suppliers
   return { ok: true, say: `Catalog mein ${n(list.length)} products, ${n(brands)} brands. ${top}. ${n(p)} ka rate hai. ${c.suppliers.length} suppliers, ${c.shops.length} shops.` };
 }
 
-const OWNER_TOOLS = new Set(['settings', 'staff', 'whatsapp_connect', 'update_scheme', 'save_scheme', 'change_scheme', 'update_catalog', 'delete_rows', 'update_po', 'save_po', 'po_action']);
+const OWNER_TOOLS = new Set(['rate_sales', 'scheme_money', 'briefing', 'cheapest_supplier', 'shop_info', 'show_register', 'best_scheme', 'share_po', 'settings', 'staff', 'whatsapp_connect', 'update_scheme', 'save_scheme', 'change_scheme', 'update_catalog', 'delete_rows', 'update_po', 'save_po', 'po_action']);
 const OWNER_SAY = 'Ye sirf maalik kar sakte hain.';
 
 // These shift whole rows; the typing effect would chase every moved cell and scroll the sheet away.
@@ -526,15 +526,17 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
   if (sig === lastCall.sig && Date.now() - lastCall.at < 6000) {
     lastCall.at = Date.now(); // repeats keep the window open, so a burst of retries never runs twice
     // Tell her what the first call already did, or she keeps "retrying" (13 scrolls in a row).
-    // An empty say made her retry the call up to 15 times (3-7 s of silence): hand back the words to say now.
-    return { ok: true, duplicate: true, say: lastCall.say, note: `DONE already, it worked. Call no tool now. Reply to the owner now${lastCall.say ? ` with exactly: "${lastCall.say}"` : ''}, then wait.` };
+    // Not the words again (she said them twice: "Night mode on. Night mode on."); the note stops her retrying.
+    return { ok: true, duplicate: true, say: '', note: `Duplicate call ignored: the first call already did it${lastCall.say ? ` and its reply ("${lastCall.say}") is already being said` : ''}. Do not say it again and call no tool. Wait for the owner.` };
   }
   lastCall = { sig, at: Date.now(), say: '' };
   const before = snapshot(useStore.getState().screen);
   const act = ACTIVITY[name === 'update_catalog' && args?.action === 'set_price' ? 'set_price' : name];
   if (act) useStore.setState({ activity: act });
   // Staff logins: owner decisions answer at once (the server refuses them too).
-  if (useStore.getState().role === 'Staff' && OWNER_TOOLS.has(name)) { lastCall.say = OWNER_SAY; return { ok: false, say: OWNER_SAY }; }
+  // Staff: no prices / suppliers / branches tabs, no PO page, no Dukaan money tabs.
+  const staffNo = name === 'show_page' && (args?.page === 'po' || ['prices', 'suppliers', 'shops', 'scheme_money', 'register', 'details'].includes(String(args?.tab ?? '')));
+  if (useStore.getState().role === 'Staff' && (OWNER_TOOLS.has(name) || staffNo)) { lastCall.say = OWNER_SAY; return { ok: false, say: OWNER_SAY }; }
   const r = await runToolInner(name, args, onSave);
   lastCall.say = r.say ?? '';
   if (r.ok) sfx.done();
@@ -619,8 +621,8 @@ async function runToolInner(name: string, args: any, onSave: (() => Promise<stri
       case 'catalog_stats': return catalogStats(args ?? {});
       case 'show_page': {
         // Pages change only when the owner asks to see one ("dikhao", "show me").
-        const PAGES = { record: 'create', schemes: 'schemes', po: 'po', catalog: 'catalog', shop: 'shop', settings: 'settings' } as const;
-        const NAMES = { record: 'Record', schemes: 'Schemes', po: 'PO', catalog: 'Catalog', shop: 'Dukaan', settings: 'Settings' } as const;
+        const PAGES = { record: 'create', schemes: 'schemes', po: 'po', catalog: 'catalog', shop: 'shop', galla: 'galla', settings: 'settings' } as const;
+        const NAMES = { record: 'Record', schemes: 'Schemes', po: 'PO', catalog: 'Catalog', shop: 'Dukaan', galla: 'Galla', settings: 'Settings' } as const;
         const p = args?.page as keyof typeof PAGES;
         if (!PAGES[p]) return { ok: false, say: 'Kaunsa page: Record, Schemes, PO, Catalog ya Dukaan?' };
         // Dukaan tabs: aaj, stock, udhaar, scheme paisa, register, dukaan (license, dry days).

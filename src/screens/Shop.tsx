@@ -12,6 +12,7 @@ import { pushUndo } from '../utils/voice/undo';
 import type { PO, Product } from '../domain/types';
 
 const TABS: ShopTab[] = ['Aaj', 'Stock', 'Udhaar', 'Scheme paisa', 'Register', 'License'];
+const STAFF_TABS: ShopTab[] = ['Aaj', 'Stock', 'Udhaar'];
 const fmt = (d?: string) => (d ? new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—');
 export const casesWord = (n: number, cs: number) => {
   const c = Math.trunc(n / cs), l = n % cs;
@@ -20,6 +21,8 @@ export const casesWord = (n: number, cs: number) => {
 
 export function Shop({ toast }: { toast: (m: string) => void }) {
   const tab = useStore(s => s.shopTab);
+  const staff = useStore(s => s.role) === 'Staff'; // staff: Aaj, Stock, Udhaar only
+  useEffect(() => { if (staff && !STAFF_TABS.includes(tab)) useStore.setState({ shopTab: 'Aaj' }); }, [staff, tab]);
   const shop = useStore(s => s.shop);
   const catalog = useStore(s => s.catalog);
   useEffect(() => { refreshShop().catch(e => toast(e.message)); }, []);
@@ -27,7 +30,7 @@ export function Shop({ toast }: { toast: (m: string) => void }) {
   return (
     <div className="shop">
       <nav className="sheet-tabs" role="tablist">
-        {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => useStore.setState({ shopTab: t })}>{t}</button>)}
+        {TABS.filter(t => !staff || STAFF_TABS.includes(t)).map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => useStore.setState({ shopTab: t })}>{t}</button>)}
       </nav>
       {tab === 'Aaj' && <Today />}
       {tab === 'Stock' && <Stock toast={toast} />}
@@ -71,6 +74,7 @@ function Tile({ label, value, sub, warn }: { label: string; value: string; sub?:
 
 function Today() {
   const { shop, catalog, byId, supName } = useBook();
+  const staff = useStore(s => s.role) === 'Staff'; // no money for staff: bottles only, no supplier dues or license
   const today = iso(), yday = addDays(today, -1);
   const soldToday = salesOn(shop.moves, today), soldYday = salesOn(shop.moves, yday);
   const low = lowStock(shop.moves, catalog.products);
@@ -81,17 +85,17 @@ function Today() {
   const bottles = (m: Map<string, number>) => [...m.values()].reduce((a, b) => a + b, 0);
   const notes = [
     dry && `${dayWord(dry) === 'aaj' ? 'Aaj' : dayWord(dry)} dry day hai (${fmt(dry)}). Stock pehle bhar lo.`,
-    lic && `License ${fmt(lic)} ko khatam ho raha hai.`,
+    !staff && lic && `License ${fmt(lic)} ko khatam ho raha hai.`,
     soon.length && `${soon.length} scheme jaldi khatam (pehla ${whenWord(soon[0].end_date)}): ${soon.slice(0, 3).map(s => s.name).join(', ')}.`,
     low.length && `Kam stock: ${low.slice(0, 3).map(x => x.p.name).join(', ')}${low.length > 3 ? ` aur ${low.length - 3}` : ''}.`,
   ].filter(Boolean) as string[];
   return (
     <div className="shop-grid">
       <div className="tiles">
-        <Tile label="Aaj ki bikri" value={inr(salesValue(soldToday, catalog.prices))} sub={`${bottles(soldToday)} bottle`} />
-        <Tile label="Kal ki bikri" value={inr(salesValue(soldYday, catalog.prices))} sub={`${bottles(soldYday)} bottle`} />
+        <Tile label="Aaj ki bikri" value={staff ? `${bottles(soldToday)} bottle` : inr(salesValue(soldToday, catalog.prices))} sub={staff ? undefined : `${bottles(soldToday)} bottle`} />
+        <Tile label="Kal ki bikri" value={staff ? `${bottles(soldYday)} bottle` : inr(salesValue(soldYday, catalog.prices))} sub={staff ? undefined : `${bottles(soldYday)} bottle`} />
         <Tile label="Kam stock" value={String(low.length)} sub="1 peti se kam" warn={low.length > 0} />
-        <Tile label="Scheme ka paisa baaki" value={inr(claims.reduce((s, c) => s + c.due, 0))} sub={`${claims.length} supplier`} warn={claims.length > 0} />
+        {!staff && <Tile label="Scheme ka paisa baaki" value={inr(claims.reduce((s, c) => s + c.due, 0))} sub={`${claims.length} supplier`} warn={claims.length > 0} />}
         <Tile label="Udhaar baaki" value={inr(khata.reduce((s, k) => s + k.due, 0))} sub={`${khata.length} log`} />
       </div>
       <section className="card">
@@ -102,12 +106,12 @@ function Today() {
         <div className="card-head"><h2>Aaj ki bikri</h2><span className="muted small">Bolo: "Aaj 12 peti Kingfisher bika"</span></div>
         <SaleForm />
         {soldToday.size ? (
-          <table className="table"><thead><tr><th>Product</th><th>Bika</th><th>Rate se</th></tr></thead>
+          <table className="table"><thead><tr><th>Product</th><th>Bika</th>{!staff && <th>Rate se</th>}</tr></thead>
             <tbody>{[...soldToday.entries()].map(([id, n]) => { const p = byId.get(id); return (
-              <tr key={id}><td>{p?.name ?? id}</td><td>{p ? casesWord(n, p.case_sizes[0] ?? 12) : n}</td><td>{inr(n * (catalog.prices.find(x => x.product_id === id && x.supplier_id === 'central')?.bottle_paise ?? 0))}</td></tr>); })}</tbody>
+              <tr key={id}><td>{p?.name ?? id}</td><td>{p ? casesWord(n, p.case_sizes[0] ?? 12) : n}</td>{!staff && <td>{inr(n * (catalog.prices.find(x => x.product_id === id && x.supplier_id === 'central')?.bottle_paise ?? 0))}</td>}</tr>); })}</tbody>
           </table>) : <p className="muted">Aaj abhi tak kuch nahi likha.</p>}
       </section>
-      {claims.length > 0 && <p className="muted small">Sabse zyada baaki: {supName(claims[0].supplier_id)} {inr(claims[0].due)}.</p>}
+      {!staff && claims.length > 0 && <p className="muted small">Sabse zyada baaki: {supName(claims[0].supplier_id)} {inr(claims[0].due)}.</p>}
     </div>
   );
 }

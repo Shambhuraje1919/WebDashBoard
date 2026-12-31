@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { routes } from './routes.js';
 import { shopRoutes } from './shop.js';
+import { gallaRoutes } from './galla.js';
 import { seedDemo } from './data.js';
 import { seedCatalog } from './catalogSeed.js';
 import { changes } from './store.js';
@@ -39,7 +40,22 @@ app.use((req, res, next) => {
 const bigJson = express.json({ limit: '4mb' }), json = express.json({ limit: '1mb' });
 app.use((req, res, next) => (req.path === '/api/voice/turn' ? bigJson : json)(req, res, next));
 
-app.use((_req, res, next) => {
+// The 3D avatar page (/avatar/vrm.html) runs its own inline scripts and is shown in our own iframe:
+// its own, looser rule, only for that folder. The rest of the site stays strict.
+const AVATAR_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-ancestors 'self'";
+// The model is 12 MB; its gzip copy is 5 MB. Browsers unpack it themselves.
+app.get('/avatar/spirit.vrm', (req, res, next) => {
+  const gz = path.resolve(fs.existsSync('dist/avatar') ? 'dist/avatar/spirit.vrm.gz' : 'public/avatar/spirit.vrm.gz');
+  if (!/\bgzip\b/.test(String(req.headers['accept-encoding'] ?? '')) || !fs.existsSync(gz)) return next();
+  res.setHeader('Content-Security-Policy', AVATAR_CSP);
+  res.setHeader('Content-Encoding', 'gzip');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.sendFile(gz);
+});
+app.use((req, res, next) => {
+  if (req.path.startsWith('/avatar/')) { res.setHeader('Content-Security-Policy', AVATAR_CSP); res.setHeader('X-Content-Type-Options', 'nosniff'); return next(); }
   res.setHeader('Content-Security-Policy',
     "default-src 'self'; connect-src 'self' https://api.openai.com https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -69,7 +85,7 @@ app.post('/api/voice/turn', async (req, res) => {
   // A staff login speaks: she greets them by their own name and knows owner decisions are not theirs.
   // Sent as the first message (not in the system prompt) so the cached prompt stays the same for everyone.
   const me = (req as any).user;
-  if (me?.role === 'Staff') contents.unshift({ role: 'user', parts: [{ text: `(Context, not spoken: the person talking is ${me.name}, a STAFF member of this shop, not the owner. Call them "${me.name} ji", never by the owner's name. Staff can do sales, stock, deliveries, udhaar and look things up; settings, schemes, prices, POs, WhatsApp and staff are owner-only: say "Ye sirf maalik kar sakte hain.")` }] }, { role: 'model', parts: [{ text: 'Theek hai.' }] });
+  if (me?.role === 'Staff') contents.unshift({ role: 'user', parts: [{ text: `(Context, not spoken: the person talking is ${me.name}, a STAFF member of this shop, not the owner. Call them "${me.name} ji", never by the owner's name. Staff can do sales, stock counts, deliveries received, udhaar and the galla cash book, and look up products and schemes; prices, costs, suppliers, registers, scheme money, license, reports, settings, POs, WhatsApp and staff are owner-only: say "Ye sirf maalik kar sakte hain.")` }] }, { role: 'model', parts: [{ text: 'Theek hai.' }] });
   // Audio only as short clips of the owner speaking (wav/webm/ogg/mp4).
   const audioOk = contents.every((c: any) => (c?.parts ?? []).every((p: any) => !p?.inlineData || /^audio\/(wav|webm|ogg|mp4|mpeg)/.test(p.inlineData.mimeType ?? '')));
   if (!audioOk) return res.status(400).json({ error: 'only audio clips allowed' });
@@ -159,6 +175,7 @@ app.get('/api/voice/log', async (req, res) => {
 });
 
 app.use('/api/shop', shopRoutes());
+app.use('/api/galla', gallaRoutes());
 app.use('/api', routes);
 
 fs.mkdirSync('uploads', { recursive: true });

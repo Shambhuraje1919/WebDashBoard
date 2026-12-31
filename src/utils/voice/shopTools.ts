@@ -8,6 +8,7 @@ import { stockOf, lowStock, salesOn, salesValue, khataBalances, claimSummary, re
 import { expiring, whenWord } from '../alerts';
 import { pushUndo } from './undo';
 import { pointAt, find } from './pointer';
+import { gallaTool } from './gallaTools';
 import type { Product } from '../../domain/types';
 
 type Result = Record<string, unknown> & { say?: string | null };
@@ -25,7 +26,7 @@ const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 
 const spoken = (d: string) => { const [y, m, day] = d.split('-').map(Number); return `${day} ${MONTHS[m - 1]}${y !== new Date().getFullYear() ? ` ${y}` : ''}`; };
 
 export const SHOP_ACTIVITY: Record<string, string> = {
-  record_sale: 'Bikri likh raha hai…', stock: 'Stock dekh raha hai…', udhaar: 'Udhaar khata…', scheme_money: 'Scheme ka hisaab…',
+  record_sale: 'Bikri likh raha hai…', stock: 'Stock dekh raha hai…', udhaar: 'Udhaar khata…', galla: 'Galla likh raha hai…', scheme_money: 'Scheme ka hisaab…',
   briefing: 'Report bana raha hai…', settings: 'Settings…', cheapest_supplier: 'Rate dekh raha hai…', shop_info: 'Likh raha hai…', show_register: 'Register khol raha hai…',
 };
 
@@ -51,9 +52,11 @@ export async function shopTool(name: string, a: any): Promise<Result | null> {
     case 'record_sale': return recordSale(a);
     case 'stock': return stock(a);
     case 'udhaar': return udhaar(a);
+    case 'galla': return gallaTool(a);
     case 'scheme_money': return schemeMoney(a);
     case 'briefing': await openShop('Aaj'); return { ok: true, say: await briefingText(true) };
     case 'cheapest_supplier': return cheapest(a);
+    case 'rate_sales': return rateSales(a);
     case 'shop_info': return shopInfo(a);
     case 'settings': return settingsTool(a);
     case 'staff': return staffTool(a);
@@ -291,6 +294,28 @@ export async function briefingText(full = false): Promise<string> {
     lic && `License ${dayWord(lic)} khatam ho raha hai.`,
   ].filter(Boolean) as string[];
   return parts.length ? parts.slice(0, full ? 8 : 3).join(' ') : 'Sab theek hai, koi zaroori baat nahi.';
+}
+
+// ---------- rate / sales: say the number (owner) ----------
+async function rateSales(a: { action?: string; product?: ProductDesc; date?: string }): Promise<Result> {
+  const c = cat();
+  if (a.action === 'rate') {
+    const p = product(a.product);
+    if (typeof p === 'string') return { ok: false, say: p };
+    const rows = c.prices.filter(x => x.product_id === p.id && x.supplier_id === 'central').sort((x, y) => x.case_size - y.case_size);
+    if (!rows.length) return { ok: true, say: `${p.name} ka rate catalog mein nahi hai. Rate boliye, likh deti hoon.` };
+    const r = rows[0];
+    const parts = [r.bottle_paise != null && `bottle ${rs(r.bottle_paise)}`, r.case_paise != null && `peti (${r.case_size}) ${rs(r.case_paise)}`].filter(Boolean);
+    return { ok: true, say: `${p.name}: ${parts.join(', ')}.` };
+  }
+  const shop = useStore.getState().shop ?? await api.shop.get();
+  const date = a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : iso();
+  const sold = salesOn(shop.moves, date);
+  const word = dayWord(date);
+  const when = word === 'aaj' ? 'Aaj' : word === 'kal' ? 'Kal' : date;
+  if (!sold.size) return { ok: true, say: `${when} ${word === 'aaj' ? 'abhi tak ' : ''}kuch nahi bika.` };
+  const bottles = [...sold.values()].reduce((s, n) => s + n, 0);
+  return { ok: true, say: `${when} ${bottles} bottle bika, ${rs(salesValue(sold, c.prices))} ka.` };
 }
 
 // ---------- cheapest supplier ----------

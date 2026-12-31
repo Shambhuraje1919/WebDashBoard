@@ -3,12 +3,13 @@ import type { SchemeDraft, Catalog } from '../domain/draft';
 import type { Scheme, POLine, PO, SchemeDoc } from '../domain/types';
 import type { Settings } from '../domain/settings';
 import type { ShopData } from '../domain/shop';
+import type { GallaData, Head } from '../domain/galla';
 import { DEFAULT_PROFILE, type Profile } from '../domain/profile';
 
 export type VoiceState = 'off' | 'connecting' | 'idle' | 'listening' | 'thinking' | 'speaking' | 'error';
 export interface Line { who: 'you' | 'ai'; text: string; partial?: boolean } // partial: words still being spoken (staff text voice)
 export type CatalogData = Catalog & { settings: Settings; targets: Record<string, number> };
-export type Screen = 'create' | 'schemes' | 'po' | 'catalog' | 'shop' | 'settings';
+export type Screen = 'create' | 'schemes' | 'po' | 'catalog' | 'shop' | 'galla' | 'settings';
 export type SettingsTab = 'Profile' | 'WhatsApp' | 'Orb' | 'Bhasha' | 'Uploads' | 'Staff';
 export type ShopTab = 'Aaj' | 'Stock' | 'Udhaar' | 'Scheme paisa' | 'Register' | 'License';
 
@@ -39,6 +40,9 @@ interface S {
   profile: Profile; // owner name, language, orb look (Settings)
   settingsTab: SettingsTab;
   shopTab: ShopTab;
+  galla: GallaData | null; // the day's cash book (Galla page)
+  gallaDate: string; // YYYY-MM-DD shown on the Galla page
+  gallaHead: Head; // the statement line whose entries show below it
   registerDate: string | null;
   screen: Screen;
   go: (s: Screen) => void;
@@ -70,7 +74,7 @@ interface S {
   setSchemes: (s: Scheme[]) => void;
 }
 
-const SCREENS: Screen[] = ['create', 'schemes', 'po', 'catalog', 'shop', 'settings'];
+const SCREENS: Screen[] = ['create', 'schemes', 'po', 'catalog', 'shop', 'galla', 'settings'];
 const savedScreen = sessionStorage.getItem('screen') as Screen;
 
 export const useStore = create<S>(set => ({
@@ -89,6 +93,9 @@ export const useStore = create<S>(set => ({
   profile: DEFAULT_PROFILE,
   settingsTab: 'Profile',
   shopTab: 'Aaj',
+  galla: null,
+  gallaDate: new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10),
+  gallaHead: 5,
   registerDate: null,
   schemeQuery: '',
   activity: null,

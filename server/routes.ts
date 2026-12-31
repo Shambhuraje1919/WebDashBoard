@@ -20,8 +20,11 @@ routes.patch('/profile', (req, res) => {
 });
 
 // ---------- catalogue ----------
-routes.get('/catalog', (_req, res) => res.json({
-  products: products.all(), prices: prices.all(), shops: shops.all(), suppliers: suppliers.all(),
+// Staff logins get no prices (costs) and only supplier names (no phones); sale values are worked out for the owner.
+const isStaffReq = (req: express.Request) => (req as any).user?.role === 'Staff';
+routes.get('/catalog', (req, res) => res.json({
+  products: products.all(), prices: isStaffReq(req) ? [] : prices.all(), shops: shops.all(),
+  suppliers: isStaffReq(req) ? suppliers.all().map(s => ({ id: s.id, name: s.name })) : suppliers.all(),
   settings: settings.get(), targets: Object.fromEntries(Object.entries(targetCounts.get()).map(([k, v]) => [k, v.total])),
 }));
 
@@ -163,7 +166,8 @@ function numberPOs() {
   return pos.all();
 }
 
-routes.get('/pos', (_req, res) => res.json([...numberPOs()].reverse()));
+// Staff see POs only to mark a delivery received: no costs or scheme money (snapshot).
+routes.get('/pos', (req, res) => res.json([...numberPOs()].reverse().map(po => (isStaffReq(req) ? { ...po, snapshot: undefined } : po))));
 
 routes.post('/pos', (req, res) => {
   const po = cleanPO(req.body);

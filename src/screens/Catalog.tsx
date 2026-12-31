@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Trash2 } from 'lucide-react';
 import { Pager, usePage } from '../components/Pager';
 import { useStore } from '../utils/store';
@@ -50,6 +50,8 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
   const catalog = useStore(s => s.catalog);
   const tab = useStore(s => s.catalogTab);
   const setTab = (t: Tab) => useStore.setState({ catalogTab: t });
+  const staff = useStore(s => s.role) === 'Staff'; // staff: products only (no prices, branches, suppliers)
+  useEffect(() => { if (staff && tab !== 'Products') setTab('Products'); }, [staff, tab]);
   const [q, setQ] = useState('');
   const [supplier, setSupplier] = useState('central');
   const [busy, setBusy] = useState(0);
@@ -111,7 +113,7 @@ export function Catalog({ toast }: { toast: (m: string) => void }) {
   return (
     <div className="catalog-sheet">
       <nav className="sheet-tabs" role="tablist">
-        {TABS.map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}
+        {TABS.filter(t => !staff || t === 'Products').map(t => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} onClick={() => setTab(t)}>{t}</button>)}
       </nav>
 
       {(tab === 'Products' || tab === 'Prices') && (

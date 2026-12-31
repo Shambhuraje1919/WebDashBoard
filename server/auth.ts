@@ -100,7 +100,7 @@ export function setBetaProfile(req: Request, p: Profile) { const t = cookieToken
 export const OWNER_ONLY = 'Ye sirf maalik kar sakte hain.';
 // Changes a staff login may make (everything else that writes is owner-only): sales and stock moves,
 // receiving a delivery, udhaar entries, and the mobile voice (not Gemini Live, the costly website voice).
-const STAFF_WRITE = [/^\/voice\/turn$/, /^\/voice\/log$/, /^\/shop\/moves$/, /^\/shop\/receive-po\/[^/]+$/, /^\/shop\/khata$/, /^\/shop\/khata\/phone$/];
+const STAFF_WRITE = [/^\/voice\/turn$/, /^\/voice\/log$/, /^\/shop\/moves$/, /^\/shop\/receive-po\/[^/]+$/, /^\/shop\/khata$/, /^\/shop\/khata\/phone$/, /^\/galla\/(entry|entry\/[^/]+|day)$/];
 // Private pages a staff login may not read.
 const STAFF_NO_READ = [/^\/voice\/log$/, /^\/uploads\/log$/];
 export const isStaff = (u: { role?: string } | null | undefined) => u?.role === 'Staff';

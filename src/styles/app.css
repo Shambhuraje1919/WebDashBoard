@@ -844,3 +844,23 @@ button.avatar { border: 0; cursor: pointer; }
 /* Staff logins: owner-only controls are hidden (the server refuses them anyway) */
 .shell[data-staff] .owner-only { display: none !important; }
 .shell[data-staff] .sheet-in[readonly], .shell[data-staff] .sheet-in:disabled { cursor: default; opacity: 1; }
+
+/* Spirit, the 3D avatar (Spirit.tsx): one copy floats over whichever orb is on screen. Clicks go through
+   her to the orb beneath. Until she loads, the orb's glob is the loading picture. */
+.spirit-host { position: fixed; left: 0; top: 0; z-index: 24; pointer-events: none; border-radius: 50%; overflow: hidden; visibility: hidden;
+  opacity: 0; transition: opacity .6s; background: radial-gradient(circle at 50% 40%, #2A2350, #120E26 75%); }
+.spirit-host.ready { opacity: 1; }
+.spirit-host iframe { width: 100%; height: 100%; border: 0; display: block; background: transparent; color-scheme: normal; }
+/* the small voice button: the avatar shows through it, the mic / stop badge stays on top */
+.vd-orb.spirit { width: 120px; height: 120px; padding: 0; color: #fff; }
+.vd-orb.spirit.ready { background: transparent; box-shadow: 0 0 22px 4px rgba(94,234,212,.45), 0 0 40px 8px rgba(167,139,250,.25); }
+.vd-orb.spirit.ready .vd-glob, .vd-orb.spirit.ready::before, .vd-orb.spirit.ready::after { opacity: 0; }
+.vd-orb.spirit .spirit-badge { position: absolute; right: 2px; bottom: 2px; z-index: 30; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: #fff; color: #1B2A6B; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+.vd-orb.spirit .spirit-badge svg { filter: none; }
+.voice-dock[hidden] { display: none !important; }
+/* the big orb (Record, onboarding, Settings): she sits inside the frequency ring, the glob core hides */
+.orb.spirit-on .glob-core { opacity: 0; transition: opacity .6s; }
+/* voice on with the avatar: no pill behind her; the words get their own bubble */
+.voice-dock.on:has(.vd-orb.spirit.ready) { background: none; border: 0; box-shadow: none; padding: 0; }
+.voice-dock.on:has(.vd-orb.spirit.ready) .vd-text { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 8px 12px; box-shadow: var(--shadow-popover); }

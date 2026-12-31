@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Mic, List, ShoppingCart, Package, Store, Settings as Gear, LogOut } from 'lucide-react';
+import { Mic, List, ShoppingCart, Package, Store, BookOpen, Settings as Gear, LogOut } from 'lucide-react';
 import { CreateScheme } from './screens/CreateScheme';
 import { Schemes } from './screens/Schemes';
 import { PurchaseOrder } from './screens/PurchaseOrder';
 import { Catalog } from './screens/Catalog';
 import { Shop } from './screens/Shop';
+import { Galla } from './screens/Galla';
 import { Settings } from './screens/Settings';
 import { useT } from './utils/i18n';
 import { ORB_COLORS } from './domain/profile';
 import { Login } from './screens/Login';
 import { Onboarding } from './screens/Onboarding';
+import { SpiritHost } from './components/Spirit';
 import { VoiceDock } from './components/VoiceDock';
 import { CameraSheet } from './components/CameraSheet';
 import { ShareSheet } from './components/ShareSheet';
@@ -25,12 +27,15 @@ import { startLive, stopLive } from './utils/live';
 import { startSfx } from './utils/voice/sfx';
 import { ThemeToggle } from './components/ThemeToggle';
 
+// Pages kept but not in the menu for now (voice can still open them).
+const HIDDEN: Screen[] = ['settings', 'catalog', 'po'];
 const NAV = [
   { id: 'create' as Screen, label: 'Record', title: 'Record Scheme', icon: Mic },
   { id: 'schemes' as Screen, label: 'Schemes', title: 'Schemes', icon: List },
   { id: 'po' as Screen, label: 'PO', title: 'Purchase Order', icon: ShoppingCart },
   { id: 'catalog' as Screen, label: 'Catalog', title: 'Catalog', icon: Package },
   { id: 'shop' as Screen, label: 'Dukaan', title: 'Dukaan', icon: Store },
+  { id: 'galla' as Screen, label: 'Galla', title: 'Galla hisaab', icon: BookOpen },
   { id: 'settings' as Screen, label: 'Settings', title: 'Settings', icon: Gear },
 ];
 
@@ -72,7 +77,7 @@ export default function App() {
 
   useEffect(() => { useStore.setState({ role: user?.role ?? '' }); rt.forgetToken(); if (user?.role === 'Owner') rt.prefetch(); }, [user]);
   // Staff never land on owner pages (Settings, Record), even from an old saved screen.
-  useEffect(() => { if (user?.role === 'Staff' && (screen === 'settings' || screen === 'create')) go('shop'); }, [user, screen, go]);
+  useEffect(() => { if (user?.role === 'Staff' && (screen === 'settings' || screen === 'create' || screen === 'po')) go('shop'); }, [user, screen, go]);
 
   const onboarded = useCallback(() => setUser(u => (u ? { ...u, onboarded: true } : u)), []);
 
@@ -85,13 +90,12 @@ export default function App() {
 
   if (user === undefined) return <div className="boot muted">Loading…</div>;
   if (!user) return <Login onIn={setUser} />;
-  if (user.onboarded === false) return <Onboarding name={user.name} onDone={onboarded} />;
-
-  return (
+  // One 3D avatar for the whole signed-in app (onboarding too): she moves between the orbs, never reloads.
+  const body = user.onboarded === false ? <Onboarding name={user.name} onDone={onboarded} /> : (
     <div className="shell" data-staff={user.role === 'Staff' ? '' : undefined}>
       <nav className="rail" aria-label="Main">
         <div className="logo" title="FreeDive AI">F</div>
-        {NAV.filter(n => user.role !== 'Staff' || (n.id !== 'settings' && n.id !== 'create')).map(n => (
+        {NAV.filter(n => !HIDDEN.includes(n.id) && (user.role !== 'Staff' || !['settings', 'create', 'po'].includes(n.id))).map(n => (
           <button key={n.id} data-label={n.label} className={`rail-item ${screen === n.id ? 'on' : ''}`} onClick={() => go(n.id)} aria-current={screen === n.id}>
             <n.icon size={20} />
             <span>{t(n.label)}</span>
@@ -124,10 +128,11 @@ export default function App() {
           {screen === 'po' && <PurchaseOrder toast={say} />}
           {screen === 'catalog' && <Catalog toast={say} />}
           {screen === 'shop' && <Shop toast={say} />}
+          {screen === 'galla' && <Galla toast={say} />}
           {screen === 'settings' && <Settings toast={say} />}
         </main>
       </div>
-      {screen !== 'create' && <VoiceDock />}
+      <VoiceDock hidden={screen === 'create'} />
       <CameraSheet />
       <ShareSheet />
       <DocViewer />
@@ -136,4 +141,5 @@ export default function App() {
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );
+  return <>{body}<SpiritHost /></>;
 }

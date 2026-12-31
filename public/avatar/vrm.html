@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Spirit</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; touch-action: none; background: transparent; }
+  canvas { display: block; width: 100%; height: 100%; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./lib/three/build/three.module.js",
+  "three/addons/": "./lib/three/examples/jsm/",
+  "@pixiv/three-vrm": "./lib/three-vrm/three-vrm.module.min.js"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+/*
+ * Spirit (VRoid / VRM 1.0) viewer. Same app API as index.html:
+ *   spirit.play("Idle" | "Wave" | "Thinking" | "Listening" | "Talking" | "Namaste" | "Happy")
+ *   spirit.talk(env, step) / spirit.stopTalk()
+ * Posts "ready", "tap:<zone>", "error:<msg>" through window.ReactNativeWebView.
+ * Bodies are posed procedurally on the VRM's normalized humanoid bones (T-pose rest, facing +Z,
+ * her left = +X): each named pose is a set of target rotations the body eases into, with breathing,
+ * sway and gesture layers on top. Face: VRM expressions (aa/ih/ou/ee/oh visemes, blink, happy...).
+ */
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+
+const q = new URLSearchParams(location.search);
+const post = (m) => window.ReactNativeWebView?.postMessage(m);
+const fail = (e) => { document.title = "ERR " + (e?.message || e); post("error:" + (e?.message || e)); };
+addEventListener("error", (e) => fail(e.error || e.message));
+addEventListener("unhandledrejection", (e) => fail(e.reason));
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // phones: smoother frames > extra pixels
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x000000, 0);
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
+scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+const key = new THREE.DirectionalLight(0xffffff, 1.9);
+key.position.set(0.6, 1.6, 2.4);
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xe0a84b, 1.2);
+rim.position.set(-1.5, 1.8, -2.5);
+scene.add(rim);
+
+// ---------------------------------------------------------------- stage: gold ring + sparkles
+const sparkles = [];
+function radial(stops, size = 128) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d"), r = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, col] of stops) r.addColorStop(o, col);
+  g.fillStyle = r; g.fillRect(0, 0, size, size);
+  return new THREE.CanvasTexture(c);
+}
+function addStage(box) {
+  const h = box.max.y - box.min.y;
+  const ring = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
+    map: radial([[0, "rgba(224,168,75,.30)"], [0.55, "rgba(185,119,42,.10)"], [0.8, "rgba(224,168,75,.55)"], [0.86, "rgba(224,168,75,0)"], [1, "rgba(0,0,0,0)"]], 256),
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.scale.setScalar(h * 0.55);
+  ring.position.set(0, box.min.y + 0.002, 0);
+  scene.add(ring);
+  const dot = radial([[0, "rgba(255,255,255,1)"], [0.25, "rgba(255,255,255,.7)"], [1, "rgba(255,255,255,0)"]], 64);
+  const cols = [0xe0a84b, 0xf3d08a, 0xb9772a, 0xfff1d6];
+  for (let i = 0; i < 26; i++) {
+    const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dot, color: cols[i % 4], transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0 }));
+    const a = Math.random() * Math.PI * 2, rad = h * (0.2 + Math.random() * 0.3);
+    m.position.set(Math.cos(a) * rad, box.min.y + Math.random() * h * 1.1, Math.sin(a) * rad * 0.6 - h * 0.1);
+    m.userData = { speed: h * (0.02 + Math.random() * 0.04), phase: Math.random() * 6.28, base: h * (0.01 + Math.random() * 0.016), min: box.min.y, max: box.min.y + h * 1.12 };
+    sparkles.push(m); scene.add(m);
+  }
+}
+function sparkleTick(dt, now) {
+  for (const m of sparkles) {
+    const u = m.userData;
+    m.position.y += u.speed * dt;
+    if (m.position.y > u.max) m.position.y = u.min;
+    const life = (m.position.y - u.min) / (u.max - u.min), tw = 0.55 + 0.45 * Math.sin(now / 400 + u.phase);
+    m.material.opacity = Math.min(1, life * 4, (1 - life) * 3) * tw;
+    m.scale.setScalar(u.base * (0.8 + 0.4 * tw));
+  }
+}
+
+// ---------------------------------------------------------------- poses (degrees, normalized humanoid bones)
+const BODY = ["hips", "spine", "chest", "upperChest", "neck", "head",
+  "leftShoulder", "leftUpperArm", "leftLowerArm", "leftHand", "rightShoulder", "rightUpperArm", "rightLowerArm", "rightHand",
+  "leftUpperLeg", "leftLowerLeg", "leftFoot", "rightUpperLeg", "rightLowerLeg", "rightFoot"];
+const FINGERS = ["Index", "Middle", "Ring", "Little"];
+// pose: { bone: [x, y, z] } plus curl: [left, right] (0 open .. 1 fist), point: hand whose index stays straight
+// Arms are described by where each segment points (her frame: left = +X, up = +Y, forward = +Z; "out" = her own
+// side), and solved into joint angles for this rig at load. Torso/head/legs use small Euler offsets in degrees.
+// arms: [upperArmDir, forearmDir, handDir?] per side; curl: [left, right] 0 open .. 1 fist; point: index stays straight
+const ARMS = {
+  idle:    { r: [[0.36, -1, 0.04], [0.16, -1, 0.22]], l: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  cute:    { r: [[0.18, -1, 0.22], [-0.5, -0.65, 0.6]], l: [[0.18, -1, 0.22], [-0.5, -0.65, 0.6]] },
+  listen:  { r: [[0.24, -1, 0.18], [-0.3, -0.45, 0.85]], l: [[0.24, -1, 0.18], [-0.3, -0.45, 0.85]] },
+  think:   { r: [[0.12, -1, 0.5], [-0.32, 1, 0.38], [0, 1, 0.2]], l: [[0.18, -1, 0.3], [-0.95, 0.12, 0.45]] },
+  talk:    { r: [[0.3, -1, 0.14], [0.22, -0.75, 0.7]], l: [[0.3, -1, 0.14], [0.22, -0.75, 0.7]] },
+  talkR:   { r: [[0.28, -1, 0.2], [0.3, -0.5, 0.85], [0.2, -0.3, 0.93]], l: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  talkL:   { l: [[0.28, -1, 0.2], [0.3, -0.5, 0.85], [0.2, -0.3, 0.93]], r: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  wave:    { r: [[0.62, -0.4, 0.3], [0.32, 1, 0.22], [0.15, 1, 0.1]], l: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  waveB:   { r: [[0.62, -0.4, 0.3], [-0.12, 1, 0.22], [-0.25, 1, 0.1]], l: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  explain: { r: [[0.32, -1, 0.25], [0.05, 1, 0.3], [0, 1, 0.15]], l: [[0.22, -1, 0.15], [-0.45, 0.05, 0.9]] },
+  talkB:    { r: [[0.32, -1, 0.18], [0.26, -0.45, 0.85]], l: [[0.32, -1, 0.18], [0.26, -0.45, 0.85]] },
+  talkRB:   { r: [[0.31, -1, 0.26], [0.36, -0.18, 0.92], [0.22, -0.05, 0.97]], l: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  talkLB:   { l: [[0.31, -1, 0.26], [0.36, -0.18, 0.92], [0.22, -0.05, 0.97]], r: [[0.36, -1, 0.04], [0.16, -1, 0.22]] },
+  bookTalk:  { r: [[0.28, -1, 0.2], [0.3, -0.5, 0.85], [0.2, -0.3, 0.93]], l: [[0.22, -1, 0.15], [-0.45, 0.05, 0.9]] },
+  bookTalkB: { r: [[0.31, -1, 0.26], [0.36, -0.18, 0.92], [0.22, -0.05, 0.97]], l: [[0.22, -1, 0.15], [-0.45, 0.05, 0.9]] },
+  explainB: { r: [[0.33, -1, 0.26], [0.07, 1, 0.33], [0.01, 1, 0.18]], l: [[0.22, -1, 0.15], [-0.45, 0.05, 0.9]] },
+  happy:   { r: [[0.3, -1, 0.25], [-0.25, 1, 0.55]], l: [[0.3, -1, 0.25], [-0.25, 1, 0.55]] },
+};
+const POSES = {
+  idle: { curl: [0.3, 0.3] },
+  cute: { hips: [0, 0, 3], spine: [2, 0, -3], neck: [0, 0, 5], head: [2, -4, 6],
+          leftUpperLeg: [-10, 0, -6], leftLowerLeg: [22, 0, 0], leftFoot: [-10, 0, 0], rightUpperLeg: [0, 0, 2], curl: [0.45, 0.45] },
+  listen: { spine: [4, 0, 0], neck: [2, 0, 6], head: [3, 0, 6], curl: [0.4, 0.4] },
+  think: { spine: [2, 4, -2], neck: [2, -4, -6], head: [4, -10, -10], curl: [0.15, 0.7],
+          rightUpperLeg: [-12, 0, 4.5], rightLowerLeg: [18, 0, 0], rightFoot: [-8, 0, -3], leftUpperLeg: [0, 0, -1] }, // arms by thinkIK()
+  talk: { curl: [0.15, 0.15] },
+  talkR: { curl: [0.25, 0.05] },
+  talkL: { curl: [0.05, 0.25] },
+  wave: { spine: [0, 0, 4], neck: [0, 0, -4], head: [0, 0, -6], curl: [0.3, 0.0] },
+  waveB: { spine: [0, 0, 4], neck: [0, 0, -4], head: [0, 0, -6], curl: [0.3, 0.0] },
+  namaste: { spine: [6, 0, 0], neck: [8, 0, 0], head: [6, 0, 0], curl: [0, 0], thumb: 0 }, // arms placed by namasteIK()
+  happy: { head: [-4, 0, 4], curl: [0.85, 0.85] },
+  chin: { spine: [5, 0, 0], neck: [4, 0, 6], head: [4, 0, 8], curl: [0.55, 0.55] },          // absorbed in listening
+  cheeks: { spine: [-3, 0, 0], neck: [-3, 0, 0], head: [-4, 0, 0], curl: [0.1, 0.1] },         // "No way!" surprise
+  fists: { spine: [-2, 0, 0], head: [-3, 0, -4], curl: [1, 1], thumb: 1 },                         // "Leave it to me!"
+  please: { spine: [4, 0, 0], neck: [6, 0, 4], head: [6, 0, 8], curl: [0.75, 0.75] },            // "Oh, please!"
+  listenA: { spine: [5, 0, 0], neck: [4, 0, 7], head: [5, 4, 9], curl: [0.35, 0.35] },
+  talkB: {}, talkRB: {}, talkLB: {}, explainB: {}, bookTalkB: {},
+  bookTalk: { curl: [0.35, 0.05] }, // keeps holding the book in her left hand
+  explain: { head: [0, 0, 4], neck: [0, 0, 2], curl: [0.35, 0.85], point: "right" },
+  namasteIn: { spine: [3, 0, 0], curl: [0, 0], thumb: 0 }, // hands apart in front: no passing through each other
+};
+const D = Math.PI / 180;
+
+// ---------------------------------------------------------------- state machine: what she is doing
+let vrm, nodes = {}, fingerNodes = { left: [], right: [] };
+const cur = {}, curCurl = [0.3, 0.3];
+let poseName = "idle", poseSpeed = 4, state = "Idle", stateT = 0, gesture = null, gestureUntil = 0, idleSince = 0;
+const LOOPED = new Set(["Idle", "Thinking", "Listening", "Talking"]);
+
+function setPose(name, speed = 4) { poseName = name; poseSpeed = speed; }
+function fade(name) {
+  if (name === state && LOOPED.has(name)) return;
+  state = name; stateT = 0;
+  blinkSoon();
+  emotion.target = name === "Happy" || name === "Wave" || name === "Determined" ? "happy" : name === "Namaste" || name === "Please" ? "relaxed" : name === "Surprise" ? "surprised" : null;
+  if (name === "Idle") { setPose("idle", 3); idleSince = performance.now(); }
+  else if (name === "Thinking") setPose("think", 5);
+  else if (name === "Listening") setPose("listenA", 3);
+  else if (name === "Surprise") setPose("cheeks", 7);
+  else if (name === "Determined") setPose("fists", 7);
+  else if (name === "Please") setPose("please", 5);
+  else if (name === "Talking") setPose("talk", 4);
+  else if (name === "Wave") setPose("wave", 6);
+  else if (name === "Namaste") setPose("namasteIn", 6);
+  else if (name === "Happy") setPose("happy", 8);
+  else if (name === "Cute") { setPose("cute", 2.5); }
+}
+// one-shots return to idle (or talking) on their own
+const ONE_SHOT = { Wave: 2.6, Namaste: 2.8, Happy: 1.4, Cute: 5.5, Surprise: 1.6, Determined: 1.6, Please: 2.2 };
+
+// ---------------------------------------------------------------- face
+const emotion = { target: null, w: {} };
+let mood = null, moodUntil = 0; // reply mood: "happy" (good news) / "concerned" (bad news), held while she talks
+let talkSegs = null;            // [[start, end, text]]: mouth shapes follow the actual letters being spoken
+let nextBlink = performance.now() + 1500, blinkStart = 0, doubleBlink = false;
+function blinkSoon() { nextBlink = Math.min(nextBlink, performance.now() + 80); }
+let talkEnv = null, talkStep = 0.1, talkT0 = 0, vowel = "aa", vowelUntil = 0;
+const VOWELS = ["aa", "aa", "oh", "ee", "ih", "ou", "aa", "oh"];
+const vis = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
+
+// letter -> mouth shape [viseme, openness]: lips close on m/b/p, round on o/u, wide on e/i (Latin + Devanagari)
+const VIS_OF = (ch) =>
+  /[aाअआ]/i.test(ch) ? ["aa", 1] : /[eéेैएऐ]/i.test(ch) ? ["ee", 0.8] : /[iyिीइई]/i.test(ch) ? ["ih", 0.7] :
+  /[oोौओऔ]/i.test(ch) ? ["oh", 0.9] : /[uwुूउऊ]/i.test(ch) ? ["ou", 0.75] : /[mbpमबपभफ]/i.test(ch) ? ["aa", 0.12] :
+  /[क-ह]/.test(ch) ? ["aa", 0.85] : null; // a bare Devanagari consonant carries an "a"
+function textViseme(t) {
+  const seg = talkSegs.find((x) => t >= x[0] && t < x[1]);
+  if (!seg) return null;
+  const txt = String(seg[2]), k = (t - seg[0]) / Math.max(0.05, seg[1] - seg[0]);
+  const at = Math.min(txt.length - 1, Math.floor(k * txt.length));
+  for (let d = 0; d < 3; d++) { // nearest sounding letter around this point
+    const v = VIS_OF(txt[at + d] || "") || VIS_OF(txt[at - d] || "");
+    if (v) return v;
+  }
+  return null;
+}
+function faceTick(now, dt) {
+  const em = vrm.expressionManager;
+  if (!em) return;
+  // blink: 140 ms close/open curve, sometimes doubled
+  if (now > nextBlink) { blinkStart = now; doubleBlink = Math.random() < 0.2; nextBlink = now + 2000 + Math.random() * 3800; }
+  const bt = now - blinkStart;
+  let b = bt < 70 ? bt / 70 : bt < 150 ? 1 - (bt - 70) / 80 : 0;
+  if (doubleBlink && bt > 260 && bt < 400) { const t2 = bt - 260; b = t2 < 60 ? t2 / 60 : 1 - (t2 - 60) / 80; }
+  // emotions ease in/out; a little "relaxed" smile when idle
+  const want = { happy: 0, relaxed: state === "Idle" ? 0.25 : 0, surprised: 0, sad: 0 };
+  if (emotion.target) want[emotion.target] = emotion.target === "happy" ? 0.9 : 0.7;
+  else if (mood && now < moodUntil) {
+    if (mood === "happy") { want.happy = 0.3; want.relaxed = 0.35; } // a warm smile, eyes still open
+    else if (mood === "concerned") { want.sad = 0.55; want.relaxed = 0; }
+  }
+  for (const k in want) {
+    emotion.w[k] = (emotion.w[k] || 0) + (want[k] - (emotion.w[k] || 0)) * Math.min(1, dt * 6);
+    em.setValue(k, emotion.w[k]);
+  }
+  em.setValue("blink", Math.max(0, Math.min(1, b)) * (1 - (emotion.w.happy || 0) * 0.6)); // happy eyes are already half-closed
+  // lip sync from the audio envelope: openness from loudness, vowel shape varies like real speech
+  let open = 0;
+  speechLv = 0;
+  if (!talkEnv && window._liveLv > 0.02) { // live voice: lips follow her real loudness as it plays
+    speechLv = window._liveLv;
+    open = Math.max(0, Math.min(1, (window._liveLv - 0.05) / 0.5));
+    if (now > vowelUntil) { vowel = VOWELS[(Math.random() * VOWELS.length) | 0]; vowelUntil = now + 80 + Math.random() * 110; }
+  }
+  if (talkEnv) {
+    const i = Math.max(0, Math.floor((now - talkT0) / 1000 / talkStep)); // rAF time can precede talkT0
+    if (i >= talkEnv.length) { talkEnv = null; talkEndAt = now; }
+    else {
+      const lv = +talkEnv[i] || 0;
+      speechLv = lv;
+      open = Math.max(0, Math.min(1, (lv - 0.08) / 0.55));
+      const tv = talkSegs && textViseme((now - talkT0) / 1000);
+      if (tv) { vowel = tv[0]; open *= tv[1]; }
+      else if (now > vowelUntil) { vowel = VOWELS[(Math.random() * VOWELS.length) | 0]; vowelUntil = now + 90 + Math.random() * 120; }
+    }
+  }
+  for (const v in vis) {
+    const target = v === vowel ? open : 0;
+    vis[v] += (target - vis[v]) * Math.min(1, dt * 18);
+    if (!Number.isFinite(vis[v])) vis[v] = 0; // a NaN here would wipe out the face mesh
+    em.setValue(v, vis[v] * (v === "aa" ? 0.85 : 0.7));
+  }
+}
+
+// ---------------------------------------------------------------- body tick
+const look = new THREE.Vector2(), lookTarget = new THREE.Vector2();
+let nextGlance = 0, touchLookUntil = 0;
+const lookObj = new THREE.Object3D();
+scene.add(lookObj);
+
+function bodyTick(now, dt) {
+  stateT += dt;
+  // state transitions
+  if (ONE_SHOT[state] && stateT > ONE_SHOT[state]) fade(talkEnv ? "Talking" : "Idle");
+  if (state === "Idle" && now - idleSince > 12000) { state = "Cute"; stateT = 0; setPose("cute", 2.5); blinkSoon(); }
+  if (state === "Namaste") {
+    if (poseName === "namasteIn" && stateT > 0.5 && stateT < 2) setPose("namaste", 5);
+    else if (poseName === "namaste" && stateT > 2.2) setPose("namasteIn", 6);
+  }
+  if (state === "Talking" && !talkEnv && now - talkEndAt > 1500) fade("Idle"); // no next part came: done
+  if (state === "Talking") { // alternate open-palm gestures while she speaks
+    if (now > gestureUntil) {
+      const r = Math.random();
+      const left = talkEnv ? talkEnv.length * talkStep - (now - talkT0) / 1000 : 0; // seconds of speech still to come
+      gesture = bookOut || left > 4 ? "explain" : "idle"; // only the book gesture; short lines keep relaxed arms
+      if (gesture === "explain") bookOut = true;
+      gestureUntil = now + 1800 + Math.random() * 1800;
+      setPose(gesture, 1.8);
+    }
+  }
+  // ease every bone toward the pose
+  const P = POSES[poseName], k = 1 - Math.exp(-dt * poseSpeed);
+  for (const n of BODY) {
+    const t = P[n] || [0, 0, 0], c = (cur[n] ||= [0, 0, 0]);
+    for (let a = 0; a < 3; a++) c[a] += (t[a] - c[a]) * k;
+  }
+  const curl = P.curl || [0.3, 0.3];
+  curCurl[0] += (curl[0] - curCurl[0]) * k; curCurl[1] += (curl[1] - curCurl[1]) * k;
+
+  // living layers: breathing, weight sway, wave hand, happy bounce
+  const s = now / 1000;
+  const breath = Math.sin(s * 2 * Math.PI / 3.6), sway = Math.sin(s * 2 * Math.PI / 7) * (state === "Thinking" ? 0.2 : 1);
+  if (state === "Cute") { /* cute pose sets its own legs */ }
+  const add = {
+    spine: [1.2 * breath, 0, 1.2 * sway], chest: [1.0 * breath, 0, 0], hips: [0, 0, -1.0 * sway],
+    neck: [0, 0, 0], head: [0, 0, 0],
+    leftUpperArm: [0, 0, -1.5 * breath], rightUpperArm: [0, 0, 1.5 * breath],
+    leftUpperLeg: [-4 * Math.max(0, sway), 0, 1.0 * sway], leftLowerLeg: [7 * Math.max(0, sway), 0, 0], leftFoot: [-3 * Math.max(0, sway), 0, 0],
+    rightUpperLeg: [-4 * Math.max(0, -sway), 0, 1.0 * sway], rightLowerLeg: [7 * Math.max(0, -sway), 0, 0], rightFoot: [-3 * Math.max(0, -sway), 0, 0],
+  };
+  if (state === "Talking" && BEATS[poseName]) { // beat gestures: the speaking hand lifts on stressed words, settles on pauses
+    lvFast += (speechLv - lvFast) * Math.min(1, dt * 18);
+    lvSlow += (speechLv - lvSlow) * Math.min(1, dt * 2.2);
+    const want = Math.max(0, Math.min(1, (lvFast - lvSlow) * 3.5 + lvFast * 0.35 + 0.1 * Math.sin(s * 1.9)));
+    beat += (want - beat) * Math.min(1, dt * (want > beat ? 10 : 4)); // quick up, slower down
+    const A = POSES[poseName], B = POSES[BEATS[poseName]];
+    for (const n of ["rightUpperArm", "rightLowerArm", "rightHand", "leftUpperArm", "leftLowerArm", "leftHand"])
+      if (A[n] && B[n]) add[n] = [0, 1, 2].map((i) => (add[n]?.[i] || 0) + (B[n][i] - A[n][i]) * beat * BEAT_AMT[poseName]);
+  } else beat *= 0.9;
+  if (state === "Wave" && stateT > 0.4) {               // wave: swing between the two solved forearm angles
+    const w = 0.5 + 0.5 * Math.sin((stateT - 0.4) * 2 * Math.PI * 1.6);
+    for (const n of ["rightLowerArm", "rightHand"]) {
+      const A = POSES.wave[n] || [0, 0, 0], B = POSES.waveB[n] || [0, 0, 0];
+      add[n] = [0, 1, 2].map((i) => (A[i] + (B[i] - A[i]) * w) - cur[n][i]);
+    }
+  }
+  if (state === "Talking") { add.head = [1.2 * Math.sin(s * 2.2), 2 * Math.sin(s * 0.9), 0.8 * Math.sin(s * 1.4)]; }
+  // gaze: head + eyes follow the finger, glance around when idle
+  if (now > touchLookUntil && now > nextGlance) {
+    const center = talkEnv || state !== "Idle" || Math.random() < 0.45;
+    lookTarget.set(center ? (Math.random() - 0.5) * 0.15 : (Math.random() - 0.5) * 1.1, center ? 0 : (Math.random() - 0.4) * 0.5);
+    nextGlance = now + 2000 + Math.random() * 3200;
+  }
+  look.lerp(lookTarget, Math.min(1, dt * (now < touchLookUntil ? 6 : 3)));
+  const headAdd = add.head;
+  headAdd[0] += -look.y * 14; headAdd[1] += look.x * 22;
+  add.neck[1] += look.x * 8;
+
+  for (const n of BODY) {
+    const node = nodes[n];
+    if (!node) continue;
+    const c = cur[n], a = add[n] || [0, 0, 0];
+    node.rotation.set((c[0] + a[0]) * D, (c[1] + a[1]) * D, (c[2] + a[2]) * D);
+  }
+  const hips = nodes.hips;
+  if (hips) {
+    const bounce = state === "Happy" ? Math.abs(Math.sin(stateT * Math.PI * 3)) * 0.03 * Math.max(0, 1 - stateT / 1.4) : 0;
+    hips.position.y = hipsY + bounce - (state === "Cute" ? 0.01 : 0);
+  }
+  // fingers: curl each joint, thumb a bit less; a pointing hand keeps its index straight
+  for (const side of ["left", "right"]) {
+    const amt = side === "left" ? curCurl[0] : curCurl[1], sgn = side === "left" ? -1 : 1;
+    for (const f of fingerNodes[side]) {
+      let c = amt;
+      if (POSES[poseName].point === side && f.finger === "Index") c = 0.05;
+      const j = f.joint === "Proximal" ? 55 : f.joint === "Intermediate" ? 75 : 50;
+      if (f.finger === "Thumb") f.node.rotation.set(0, sgn * -c * 35 * D, sgn * c * 20 * D);
+      else f.node.rotation.set(0, 0, sgn * c * j * D);
+    }
+  }
+  if (book) { // book grows into her hand only while she explains
+    if (state !== "Talking") bookOut = false; // put away only after she has finished speaking
+    bookS += ((bookOut ? 1 : 0) - bookS) * Math.min(1, dt * 8);
+    book.scale.setScalar(Math.max(0.001, bookS)); book.visible = bookS > 0.02;
+  }
+  { // breeze
+    const wx = 0.35 * Math.sin(s * 0.8) + 0.15 * Math.sin(s * 2.3), wz = -0.25 - 0.15 * Math.abs(Math.sin(s * 0.55));
+    for (const j of hairJoints) j.settings.gravityDir.set(wx, -1, wz).normalize();
+  }
+  // eyes look where the head looks (a bit further)
+  lookObj.position.set(look.x * 1.2, headY + look.y * 0.6, 2.5).applyMatrix4(vrm.scene.matrixWorld);
+}
+function hashStr(t) { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+let talkEndAt = 0, speechLv = 0, lvFast = 0, lvSlow = 0, beat = 0;
+let bookOut = false;
+const BEATS = { bookTalk: "bookTalkB", talk: "talkB", talkR: "talkRB", talkL: "talkLB", explain: "explainB" };
+const BEAT_AMT = { bookTalk: 1, talk: 1, talkR: 1, talkL: 1, explain: 0.35 };
+let hipsY = 0, headY = 1.4, book = null, bookS = 0;
+const hairJoints = [];
+function makeBook() {
+  const g = new THREE.Group(), m = (c) => new THREE.MeshToonMaterial({ color: c });
+  const cover = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.022, 0.2), m(0x6b1e2e));
+  const pages = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.016, 0.19), m(0xf4e7cf)); pages.position.set(0.006, 0, 0);
+  const label = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.023, 0.05), m(0xd4a84b)); label.position.set(0, 0, 0.02);
+  g.add(cover, pages, label);
+  g.position.set(0.075, -0.03, 0.0);
+  g.scale.setScalar(0.001);
+  return g;
+}
+
+// coordinate descent: Euler (deg) for `bone` so the segment from `a` to `b` points along `dir`
+const _va = new THREE.Vector3(), _vb = new THREE.Vector3();
+function segDir(a, b) {
+  vrm.humanoid.getNormalizedBoneNode(a).updateWorldMatrix(true, true);
+  return vrm.humanoid.getNormalizedBoneNode(b).getWorldPosition(_vb).sub(vrm.humanoid.getNormalizedBoneNode(a).getWorldPosition(_va)).normalize();
+}
+function solveBone(bone, a, b, dir) {
+  const node = vrm.humanoid.getNormalizedBoneNode(bone), t = new THREE.Vector3(...dir).normalize();
+  const e = [0, 0, 0];
+  const score = () => { node.rotation.set(e[0] * D, e[1] * D, e[2] * D); return segDir(a, b).dot(t); };
+  let best = score();
+  for (const step of [40, 20, 10, 5, 2, 1]) {
+    let improved = true;
+    while (improved) {
+      improved = false;
+      for (let ax = 0; ax < 3; ax++) for (const sg of [1, -1]) {
+        e[ax] += step * sg;
+        const sc = score();
+        if (sc > best + 1e-5) { best = sc; improved = true; } else e[ax] -= step * sg;
+      }
+    }
+  }
+  node.rotation.set(e[0] * D, e[1] * D, e[2] * D);
+  return e.slice();
+}
+// two-bone IK: wrist on `target`, elbow bending toward `pole`; then orient the hand
+function armIK(side, target, pole) {
+  const U = side + "UpperArm", L = side + "LowerArm", H = side + "Hand", n = (x) => vrm.humanoid.getNormalizedBoneNode(x);
+  const p = (x) => { n(x).updateWorldMatrix(true, false); return n(x).getWorldPosition(new THREE.Vector3()); };
+  const S = p(U), l1 = p(L).distanceTo(S), l2 = p(H).distanceTo(p(L));
+  const d = target.clone().sub(S), dist = Math.min(Math.max(d.length(), Math.abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3), u = d.normalize();
+  const pp = pole.clone().sub(u.clone().multiplyScalar(pole.dot(u))).normalize();
+  const c = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist);
+  const E = S.clone().add(u.clone().multiplyScalar(l1 * c)).add(pp.multiplyScalar(l1 * Math.sqrt(Math.max(0, 1 - c * c))));
+  const ru = solveBone(U, U, L, E.clone().sub(S).toArray());
+  const rl = solveBone(L, L, H, target.clone().sub(p(L)).toArray());
+  return [ru, rl];
+}
+// hand: fingers along F, thumb side along T (palm orientation), by coordinate descent on all 3 axes
+function solveHand(side, F, T) {
+  const n = (x) => vrm.humanoid.getNormalizedBoneNode(x), node = n(side + "Hand");
+  const f = new THREE.Vector3(...F).normalize(), t = new THREE.Vector3(...T).normalize();
+  const w = (x) => { n(x).updateWorldMatrix(true, false); return n(x).getWorldPosition(new THREE.Vector3()); };
+  const e = [0, 0, 0];
+  const score = () => {
+    node.rotation.set(e[0] * D, e[1] * D, e[2] * D);
+    node.updateWorldMatrix(true, true);
+    const h = w(side + "Hand"), fd = w(side + "MiddleProximal").sub(h).normalize();
+    const th = w(side + "ThumbProximal").sub(h);
+    const side_ = th.sub(fd.clone().multiplyScalar(th.dot(fd))).normalize();
+    return fd.dot(f) + 0.8 * side_.dot(t);
+  };
+  let best = score();
+  for (const step of [40, 20, 10, 5, 2, 1]) {
+    let improved = true;
+    while (improved) {
+      improved = false;
+      for (let ax = 0; ax < 3; ax++) for (const sg of [1, -1]) {
+        e[ax] += step * sg;
+        const sc = score();
+        if (sc > best + 1e-5) { best = sc; improved = true; } else e[ax] -= step * sg;
+      }
+    }
+  }
+  node.rotation.set(e[0] * D, e[1] * D, e[2] * D);
+  return e.slice();
+}
+// namaste: palms flat together in front of the breastbone, fingers up, thumbs toward the chest, elbows out
+function namasteIK() {
+  const chest = (nodes.upperChest || nodes.chest).getWorldPosition(new THREE.Vector3());
+  for (const side of ["left", "right"]) {
+    const out = side === "left" ? 1 : -1;
+    const target = chest.clone().add(new THREE.Vector3(out * 0.03, -0.11, 0.27));
+    const [ru, rl] = armIK(side, target, new THREE.Vector3(out, -0.8, 0.35));
+    POSES.namaste[side + "UpperArm"] = ru;
+    POSES.namaste[side + "LowerArm"] = rl;
+    POSES.namaste[side + "Hand"] = solveHand(side, [-out * 0.12, 1, 0.25], [0, -0.2, -1]);
+    for (const x of ["UpperArm", "LowerArm", "Hand"]) nodes[side + x].rotation.set(0, 0, 0);
+    const [pu, pl] = armIK(side, chest.clone().add(new THREE.Vector3(out * 0.15, -0.13, 0.25)), new THREE.Vector3(out, -0.8, 0.2));
+    POSES.namasteIn[side + "UpperArm"] = pu;
+    POSES.namasteIn[side + "LowerArm"] = pl;
+    POSES.namasteIn[side + "Hand"] = solveHand(side, [out * 0.1, 1, 0.3], [0, -0.2, -1]);
+    for (const x of ["UpperArm", "LowerArm", "Hand"]) nodes[side + x].rotation.set(0, 0, 0);
+  }
+}
+// two-handed gestures from the anime reference sheet: hand targets around her chin, cheeks and chest
+function gesturesIK() {
+  const chest = (nodes.upperChest || nodes.chest).getWorldPosition(new THREE.Vector3());
+  const head = nodes.head.getWorldPosition(new THREE.Vector3());
+  const G = {
+    chin:   { at: head, off: [0.03, -0.11, 0.08], pole: [0.5, -1, 0.1], F: (o) => [-o * 0.8, 0.5, 0.2], T: () => [0, 0.5, -1] },
+    cheeks: { at: head, off: [0.065, -0.07, 0.06], pole: [0.7, -1, 0], F: (o) => [-o * 0.25, 1, 0.1], T: () => [0, 0, -1] },
+    fists:  { at: chest, off: [0.13, 0.0, 0.17], pole: [1, -1, -0.1], F: (o) => [-o * 0.2, 1, 0.1], T: (o) => [-o, 0, 0.3] },
+    please: { at: chest, off: [0.02, 0.02, 0.15], pole: [0.45, -1, 0], F: (o) => [-o * 0.5, 0.85, 0.15], T: () => [0, 0.3, -1] },
+  };
+  for (const [pose, g] of Object.entries(G))
+    for (const side of ["left", "right"]) {
+      const o = side === "left" ? 1 : -1;
+      const target = g.at.clone().add(new THREE.Vector3(o * g.off[0], g.off[1], g.off[2]));
+      const [ru, rl] = armIK(side, target, new THREE.Vector3(o * g.pole[0], g.pole[1], g.pole[2]));
+      POSES[pose][side + "UpperArm"] = ru;
+      POSES[pose][side + "LowerArm"] = rl;
+      POSES[pose][side + "Hand"] = solveHand(side, g.F(o), g.T(o));
+      for (const x of ["UpperArm", "LowerArm", "Hand"]) nodes[side + x].rotation.set(0, 0, 0);
+    }
+}
+// thinking (anime reference): right hand on her cheek, left forearm across the waist holding the right elbow
+function thinkIK() {
+  const chest = (nodes.upperChest || nodes.chest).getWorldPosition(new THREE.Vector3());
+  const head = nodes.head.getWorldPosition(new THREE.Vector3());
+  const set = (side, target, pole, F, T) => {
+    const [ru, rl] = armIK(side, target, pole);
+    POSES.think[side + "UpperArm"] = ru;
+    POSES.think[side + "LowerArm"] = rl;
+    POSES.think[side + "Hand"] = solveHand(side, F, T);
+    for (const x of ["UpperArm", "LowerArm", "Hand"]) nodes[side + x].rotation.set(0, 0, 0);
+  };
+  // right: knuckles resting under the chin, a little in front of it (never inside the face)
+  set("right", head.clone().add(new THREE.Vector3(-0.03, -0.125, 0.105)), new THREE.Vector3(-0.15, -0.8, 1), [0.35, 0.75, 0.55], [0, 0.2, -1]);
+  // left: hand on her waist, elbow out to the side
+  const hip = nodes.hips.getWorldPosition(new THREE.Vector3());
+  set("left", hip.add(new THREE.Vector3(0.14, 0.08, 0.045)), new THREE.Vector3(1, 0.1, -0.5), [-0.05, -0.75, 0.65], [0.15, 0.1, -1]);
+}
+function listenIK() { // listening: hands resting together in front of the waist
+  const hip = nodes.hips.getWorldPosition(new THREE.Vector3()), head = nodes.head.getWorldPosition(new THREE.Vector3());
+  const put = (pose, side, target, pole, F, T) => {
+    const [ru, rl] = armIK(side, target, pole);
+    POSES[pose][side + "UpperArm"] = ru; POSES[pose][side + "LowerArm"] = rl; POSES[pose][side + "Hand"] = solveHand(side, F, T);
+    for (const x of ["UpperArm", "LowerArm", "Hand"]) nodes[side + x].rotation.set(0, 0, 0);
+  };
+  // A: right hand rests over the left (one in front of the other, never through it)
+  put("listenA", "left", hip.clone().add(new THREE.Vector3(0.075, 0.06, 0.15)), new THREE.Vector3(1, -1, 0), [-0.9, -0.35, 0.15], [0, 0.3, -1]);
+  put("listenA", "right", hip.clone().add(new THREE.Vector3(-0.045, 0.075, 0.185)), new THREE.Vector3(-1, -1, 0), [0.9, -0.3, 0.15], [0, 0.3, -1]);
+}
+function solveArms() {
+  for (const n of BODY) nodes[n]?.rotation.set(0, 0, 0);
+  for (const [pose, spec] of Object.entries(ARMS)) {
+    for (const [s, side] of [["r", "right"], ["l", "left"]]) {
+      const segs = spec[s];
+      if (!segs) continue;
+      const out = side === "left" ? 1 : -1; // "out" = her own side
+      const dir = (v) => [v[0] * out, v[1], v[2]];
+      const U = side + "UpperArm", L = side + "LowerArm", H = side + "Hand";
+      POSES[pose][U] = solveBone(U, U, L, dir(segs[0]));
+      POSES[pose][L] = solveBone(L, L, H, dir(segs[1]));
+      if (segs[2]) POSES[pose][H] = solveBone(H, H, side + "MiddleProximal", dir(segs[2]));
+      for (const n of [U, L, H]) nodes[n].rotation.set(0, 0, 0);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- load her
+// Her model is big (~12 MB) and too large for the WebView's small HTTP cache, so it is kept in Cache Storage
+// (per server address, survives app restarts): downloaded once, then read from the phone. A quick HEAD request
+// afterwards checks the file's size on the server (the ETag changes on every rebuild); if the model changed, the
+// copy is dropped and the next opening downloads the new one. Cache Storage needs https (ngrok / AWS).
+// Memory matters on phones: the bytes are read ONCE and handed straight to the 3D loader (no blob, no second
+// fetch). Holding 2-3 copies of the model at once crashed her page on a phone.
+async function modelBytes(name) {
+  try {
+    caches.delete("spirit-models-v1").catch(() => {}); // the first version's copies (no size label)
+    const cache = await caches.open("spirit-models-v2");
+    const key = new URL(name, location.href).href;
+    const hit = await cache.match(key);
+    if (hit) {
+      const was = hit.headers.get("x-model-size");
+      fetch(name, { method: "HEAD", cache: "no-store" }).then((h) => {
+        const now = h.headers.get("content-length");
+        if (h.ok && now && was && now !== was) cache.delete(key);
+      }).catch(() => {});
+      return await hit.arrayBuffer();
+    }
+    const net = await fetch(name);
+    if (!net.ok) return null;
+    const size = net.headers.get("content-length") || "";
+    const bytes = await net.arrayBuffer();
+    cache.put(key, new Response(bytes, { headers: { "x-model-size": size } })).catch(() => {}); // stored in the background
+    return bytes;
+  } catch {
+    return null; // no Cache Storage here: the loader downloads it the normal way
+  }
+}
+
+const loader = new GLTFLoader();
+loader.register((p) => new VRMLoaderPlugin(p));
+const onModel = (gltf) => {
+  vrm = gltf.userData.vrm;
+  VRMUtils.removeUnnecessaryVertices(gltf.scene);
+  if (VRMUtils.combineSkeletons) VRMUtils.combineSkeletons(gltf.scene);
+  if (vrm.meta?.metaVersion === "0") VRMUtils.rotateVRM0(vrm);
+  vrm.scene.traverse((o) => { o.frustumCulled = false; });
+  scene.add(vrm.scene);
+  const h = vrm.humanoid;
+  for (const n of BODY) nodes[n] = h.getNormalizedBoneNode(n);
+  for (const side of ["left", "right"]) {
+    for (const f of [...FINGERS, "Thumb"])
+      for (const j of f === "Thumb" ? ["Metacarpal", "Proximal", "Distal"] : ["Proximal", "Intermediate", "Distal"]) {
+        const node = h.getNormalizedBoneNode(side + f + j);
+        if (node) fingerNodes[side].push({ node, finger: f, joint: j });
+      }
+  }
+  const POSE_KEY = "spirit-poses-" + hashStr(JSON.stringify(ARMS) + JSON.stringify(POSES.think) + listenIK + solveArms + namasteIK + gesturesIK + thinkIK + solveBone + solveHand + armIK);
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(POSE_KEY) || "null"); } catch {}
+  if (saved) for (const [pose, bones] of Object.entries(saved)) Object.assign(POSES[pose] ||= {}, bones);
+  else {
+    solveArms();
+    namasteIK();
+    gesturesIK();
+    thinkIK();
+    listenIK();
+    const out = {};
+    for (const [pose, P] of Object.entries(POSES))
+      for (const [b, v] of Object.entries(P)) if (/(UpperArm|LowerArm|Hand)$/.test(b)) (out[pose] ||= {})[b] = v;
+    try { localStorage.setItem(POSE_KEY, JSON.stringify(out)); } catch {}
+  }
+  book = makeBook(); nodes.leftHand.add(book);
+  hipsY = nodes.hips.position.y;
+  if (vrm.lookAt) vrm.lookAt.target = lookObj;
+  // hair: ignore arm/hand colliders (gestures were shoving it over her face), add gravity + stiffness
+  for (const j of vrm.springBoneManager?.joints || []) {
+    if (!/Hair/i.test(j.bone.name)) continue;
+    j.colliderGroups = j.colliderGroups.filter((g) => !g.colliders.some((c) => /Arm|Hand/i.test(c.parent?.name || "")));
+    j.settings.gravityPower = 0.3; j.settings.gravityDir.set(0, -1, 0);
+    j.settings.stiffness = Math.max(0.8, j.settings.stiffness * 1.25);
+    hairJoints.push(j);
+    j.settings.dragForce = 0.6;
+  }
+  fade("Idle");
+  // settle into the idle pose before measuring, so the arms don't widen the frame
+  for (let i = 0; i < 60; i++) bodyTick(performance.now(), 1 / 30);
+  vrm.update(0);
+  vrm.scene.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(vrm.scene);
+  headY = nodes.head.getWorldPosition(new THREE.Vector3()).y;
+  frame(box);
+  addStage(box);
+  post("ready");
+  document.title = "ready";
+  setTimeout(() => window.spirit.play("Wave"), 400);
+  // preview demo: talk while cycling the new gestures, so the book is visible (?demo=1)
+  if (q.get("demo") === "1") {
+    const seq = [["explain", 3500], ["talkR", 3000], ["Wave", 3000], ["Namaste", 3200]];
+    let i = 0;
+    const next = () => {
+      const [n, ms] = seq[i++ % seq.length];
+      if (POSES[n]) { talkEnv = Array(Math.ceil(ms / 100) - 3).fill(0).map((_, k) => 0.25 + 0.4 * Math.abs(Math.sin(k * 0.9))); talkStep = 0.1; talkT0 = performance.now(); state = "Demo"; stateT = 0; setPose(n, 3); }
+      else { talkEnv = null; window.spirit.play(n); }
+      setTimeout(next, ms);
+    };
+    setTimeout(next, 3200);
+  }
+};
+// body=0 (test camera screen only): an orb is shown there instead, so skip the 3D body; her voice (live.js) still runs
+const voiceOnly = q.get("body") === "0";
+if (voiceOnly) { post("ready"); document.title = "ready"; }
+else {
+  const modelName = q.get("model") || "spirit.vrm";
+  const modelData = await modelBytes(modelName);
+  if (modelData) loader.parse(modelData, new URL(".", location.href).href, onModel, fail);
+  else loader.load(modelName, onModel, undefined, fail);
+}
+
+let frameBox = null;
+function frame(box) {
+  frameBox = box;
+  const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const aspect = camera.aspect || 1, tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  // full body (idle, wave, namaste): tight, with just enough room for her reach
+  const spanF = Math.max(size.y * 1.1, size.y * 0.62 / aspect);
+  const lookF = c.y + size.y * 0.03;
+  const lift = +(q.get("lift") || 0), liftF = lift * spanF;
+  shots.full = { y: lookF + size.y * 0.02 - liftF, look: lookF - liftF, z: c.z + spanF / 2 / tan };
+  // close-up (talking, thinking, listening): from mid-thigh up, hands and gestures still in view
+  // anchored to the TOP of her head (with room for nods and hair), so no screen shape can cut it off
+  const topC = box.max.y + size.y * 0.07, botC = box.min.y + size.y * 0.36;
+  const spanC = Math.max(topC - botC, size.y * 0.5 / aspect);
+  const lookC = topC - spanC / 2;
+  shots.close = { y: lookC + size.y * 0.02 - lift * spanC, look: lookC - lift * spanC, z: c.z + spanC / 2 / tan };
+  // head and shoulders only (?shot=bust, camera test screen): top of the hair to just below the shoulders
+  const topB = box.max.y + size.y * 0.04, botB = box.max.y - size.y * 0.27;
+  const spanB = Math.max(topB - botB, size.y * 0.2 / aspect);
+  shots.bust = { y: topB - spanB / 2 + size.y * 0.01, look: topB - spanB / 2, z: c.z + spanB / 2 / tan };
+  if (!shot) shot = { ...(q.get("shot") === "bust" ? shots.bust : shots.full) };
+  camX = c.x; camZ = c.z;
+}
+const shots = {}; let shot = null, camX = 0, camZ = 0, closeUntil = 0;
+function cameraTick(dt) { // glide between the full-body shot and the close-up
+  if (!shot) return;
+  const now = performance.now();
+  if (state === "Talking" || state === "Thinking" || state === "Listening" || state === "Demo") closeUntil = now + 500;
+  const want = q.get("shot") === "bust" ? shots.bust : shots[now < closeUntil ? "close" : "full"]; // stay close 0.5 s after she stops, then glide out
+  const k = 1 - Math.exp(-dt * 1.8);
+  for (const key of ["y", "look", "z"]) shot[key] += (want[key] - shot[key]) * k;
+  camera.position.set(camX, shot.y, shot.z);
+  camera.lookAt(camX, shot.look, camZ);
+}
+
+// ---------------------------------------------------------------- touch: tap = reaction, drag = spin
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+const REACT = { head: ["Surprise", "Happy", "Wave"], body: ["Namaste", "Determined", "Wave", "Please"], legs: ["Happy", "Namaste"] };
+const reactIdx = { head: 0, body: 0, legs: 0 };
+let down = null, spin = 0, spinVel = 0, lastMove = 0;
+function lookAtScreen(x, y) {
+  lookTarget.set((x / innerWidth) * 2 - 1, (0.3 - y / innerHeight) * 2.2).clampScalar(-1, 1);
+  touchLookUntil = performance.now() + 1500;
+}
+function hitZone(x, y) {
+  if (!vrm) return null;
+  ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  const hit = ray.intersectObject(vrm.scene, true)[0];
+  if (!hit) return null;
+  const k = (hit.point.y - frameBox.min.y) / (frameBox.max.y - frameBox.min.y);
+  return k > 0.8 ? "head" : k > 0.45 ? "body" : "legs";
+}
+const el = renderer.domElement;
+el.addEventListener("pointerdown", (e) => { down = { x: e.clientX, t: performance.now(), lx: e.clientX, drag: false }; lookAtScreen(e.clientX, e.clientY); });
+el.addEventListener("pointermove", (e) => {
+  if (!down) return;
+  const dx = e.clientX - down.lx;
+  if (Math.abs(e.clientX - down.x) > 8) down.drag = true; else lookAtScreen(e.clientX, e.clientY);
+  if (down.drag) { spin += dx * 0.012; spinVel = dx * 0.012; lastMove = performance.now(); }
+  down.lx = e.clientX;
+});
+el.addEventListener("pointerup", (e) => {
+  const d = down; down = null;
+  if (!d || d.drag || performance.now() - d.t > 500) return;
+  const zone = hitZone(e.clientX, e.clientY);
+  if (!zone) return;
+  post("tap:" + zone);
+  if (talkEnv || state === "Thinking") return; // never interrupt a reply
+  if (zone === "head") { emotion.target = "surprised"; setTimeout(() => { if (emotion.target === "surprised") emotion.target = "happy"; }, 350); }
+  const list = REACT[zone];
+  window.spirit.play(list[reactIdx[zone]++ % list.length]);
+});
+el.addEventListener("pointercancel", () => (down = null));
+function spinTick(dt) {
+  if (!down) {
+    spin += spinVel; spinVel *= 0.9;
+    if (performance.now() - lastMove > 900) { spin = Math.atan2(Math.sin(spin), Math.cos(spin)); spin -= spin * Math.min(1, dt * 3); }
+  }
+  vrm.scene.rotation.y = spin;
+}
+
+// ---------------------------------------------------------------- API for the app
+window._g = (n) => { setPose(n, 3); gestureUntil = performance.now() + 1e9; if (n === "explain") bookOut = true; };
+window.spirit = {
+  follow(box) {
+    if (down) return;
+    lookTarget.set((box.x + box.w / 2 - 0.5) * 1.6, (0.5 - box.y - box.h / 2) * 1.3);
+    touchLookUntil = performance.now() + 950;
+    nextGlance = touchLookUntil;
+  },
+  play(name) { fade(name === "IdleCute" ? "Idle" : name); },
+  talk(env, step = 0.1, segs = null) { talkEnv = env; talkStep = step; talkSegs = segs; talkT0 = performance.now(); fade("Talking"); },
+  /** Lips only, pose unchanged: the short "let me check" while she keeps thinking. */
+  say(env, step = 0.1, segs = null) { talkEnv = env; talkStep = step; talkSegs = segs; talkT0 = performance.now(); },
+  /** Face for this reply: "happy" | "concerned" | null, for `secs` seconds. */
+  mood(name, secs = 8) { mood = name; moodUntil = performance.now() + secs * 1000; },
+  /** Glance down at the answer card that just slid up below her, then back to you. */
+  glance(ms = 1400) { lookTarget.set(0.05, -0.85); touchLookUntil = performance.now() + ms; },
+  read() {}, // kept for older app builds
+  stopTalk() { talkEnv = null; if (state === "Talking") fade("Idle"); },
+  _pose(name) { // debug: jump straight into a pose and hold it
+    state = "Debug"; setPose(name, 4);
+    for (const n of BODY) cur[n] = [...(POSES[name][n] || [0, 0, 0])];
+  },
+};
+
+// ---------------------------------------------------------------- loop
+const clock = new THREE.Clock();
+function resize() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  if (frameBox) frame(frameBox);
+}
+addEventListener("resize", resize);
+resize();
+let lastFrame = 0;
+renderer.setAnimationLoop((now) => {
+  if (voiceOnly) return; // nothing to draw
+  // While she speaks live, draw at ~30 fps: leaves the phone's CPU for her voice, so it doesn't break up
+  if (window._liveSpeaking && now - lastFrame < 31) return;
+  lastFrame = now;
+  const dt = Math.min(clock.getDelta(), 1 / 15);
+  if (vrm) {
+    bodyTick(now, dt);
+    cameraTick(dt);
+    spinTick(dt);
+    faceTick(now, dt);
+    // hair/cloth springs in fixed small steps: a slow phone frame can't fling her hair over her face
+    const n = Math.max(1, Math.ceil(dt / (1 / 60)));
+    for (let i = 0; i < n; i++) vrm.update(dt / n);
+  }
+  sparkleTick(dt, now);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

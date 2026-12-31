@@ -41,10 +41,12 @@ function owedList(): Owed[] {
 export function shopRoutes() {
   const r = express.Router();
 
-  r.get('/', (_req, res) => res.json({
-    moves: moves.all(), khata: khata.all(), claims: claims.all(), info: shopInfo.get(), owed: owedList(),
+  // Staff: stock, sales and udhaar only. No scheme money owed by suppliers, no claims, no license details.
+  r.get('/', (req, res) => { const staff = (req as any).user?.role === 'Staff'; res.json({
+    moves: moves.all(), khata: khata.all(), claims: staff ? [] : claims.all(),
+    info: staff ? { dry_days: shopInfo.get().dry_days } : shopInfo.get(), owed: staff ? [] : owedList(),
     received: [...new Set(moves.all().filter(m => m.po_id).map(m => m.po_id!))],
-  }));
+  }); });
 
   // Stock moves (sales, counts, opening stock). Many in one write.
   r.post('/moves', (req, res) => {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { FreqRing } from './FreqRing';
+import { useSpiritSlot } from './Spirit';
 import { Hand, PhoneOff, Volume2, VolumeX } from 'lucide-react';
 import { rt } from '../utils/realtime';
 import { useStore, type VoiceState } from '../utils/store';
@@ -18,6 +19,7 @@ export function Orb() {
   const voice = useStore(s => s.voice);
   const activity = useStore(s => s.activity);
   const [sound, setSound] = useState(sfxOn());
+  const spirit = useSpiritSlot(); // the 3D avatar sits inside the ring
   useEffect(() => { const f = () => setSound(sfxOn()); window.addEventListener('sfxchange', f); return () => window.removeEventListener('sfxchange', f); }, []);
 
   // Tap while she talks = stop her (call stays on). Otherwise tap starts / ends the call.
@@ -28,7 +30,7 @@ export function Orb() {
   return (
     <div className="orb-wrap">
       <button className="orb-btn" onClick={toggle} aria-label={voice === 'speaking' ? 'Stop talking' : rt.connected ? 'End voice' : 'Start voice'} aria-pressed={rt.connected}>
-        <div className={`orb glob v-${voice} ${live && activity ? 'working' : ''} ${live ? 'live' : ''}`}>
+        <div ref={spirit.ref} data-spirit-inset="0.17" className={`orb glob v-${voice} ${live && activity ? 'working' : ''} ${live ? 'live' : ''}${spirit.ready ? ' spirit-on' : ''}`}>
           <FreqRing bars={48} className="glob-ring" />
           <span className="glob-core"><span className="vd-glob" /><span className="vd-glob g2" /></span>
         </div>

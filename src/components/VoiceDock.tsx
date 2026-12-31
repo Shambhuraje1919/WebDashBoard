@@ -3,11 +3,12 @@ import { Hand, Mic, Square } from 'lucide-react';
 import { useStore } from '../utils/store';
 import { rt } from '../utils/realtime';
 import { FreqRing } from './FreqRing';
+import { useSpiritSlot } from './Spirit';
 
 const LABEL: Record<string, string> = {
   connecting: 'Connecting…', idle: 'Boliye…', listening: 'Sun raha hoon', thinking: 'Soch raha hoon', speaking: 'Bol raha hoon',
 };
-const R = 32; // half of the orb size
+const R = 60; // half of the avatar button size
 const M = 52; // keep the frequency ring on screen
 type Pos = { x: number; y: number }; // orb centre, in viewport px
 
@@ -18,7 +19,7 @@ const clamp = (p: Pos): Pos => ({
 });
 
 /** Voice on every page: the assistant can move between Record, PO, Schemes and Catalog while you talk. Drag the glob to move it. */
-export function VoiceDock() {
+export function VoiceDock({ hidden = false }: { hidden?: boolean }) {
   const voice = useStore(s => s.voice);
   const last = useStore(s => s.lines[s.lines.length - 1]);
   const on = voice !== 'off' && voice !== 'error';
@@ -27,6 +28,7 @@ export function VoiceDock() {
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const justDragged = useRef(false);
   const [, force] = useState(0);
+  const spirit = useSpiritSlot(); // the 3D avatar sits in this button
   useEffect(() => { const f = () => force(n => n + 1); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f); }, []);
 
   const down = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -58,13 +60,13 @@ export function VoiceDock() {
   } : undefined;
 
   return (
-    <div className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left ? 'left' : ''} ${dragging ? 'dragging' : ''}`} style={style} role="region" aria-label="Voice assistant">
+    <div className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left ? 'left' : ''} ${dragging ? 'dragging' : ''}`} style={style} role="region" aria-label="Voice assistant" hidden={hidden}>
       {on && <span className="vd-text"><b>{LABEL[voice] ?? ''}</b>{last && <span className="small muted">{last.who === 'ai' ? '' : 'You: '}{last.text}</span>}</span>}
       {voice === 'speaking' && <button className="vd-btn vd-hush" onClick={() => rt.interrupt()} aria-label="Stop talking" title="Ruko"><Hand size={18} /></button>}
-      <button className="vd-btn vd-orb" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+      <button ref={spirit.ref} className={`vd-btn vd-orb spirit${spirit.ready ? ' ready' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onClick={click} aria-label={on ? 'Stop voice' : 'Start voice'} title={on ? 'Stop (drag to move)' : 'Talk (drag to move)'}>
         <FreqRing /><span className="vd-glob" aria-hidden /><span className="vd-glob g2" aria-hidden />
-        {on ? <Square size={16} fill="currentColor" /> : <Mic size={22} strokeWidth={2.4} />}
+        <span className="spirit-badge">{on ? <Square size={12} fill="currentColor" /> : <Mic size={16} strokeWidth={2.4} />}</span>
       </button>
     </div>
   );

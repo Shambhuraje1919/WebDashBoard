@@ -2,6 +2,7 @@ import type { SchemeDraft } from '../domain/draft';
 import type { Scheme, PO, Product, Price, Shop, Supplier, SchemeDoc } from '../domain/types';
 import type { CatalogData } from './store';
 import type { ShopData, Move, KhataEntry, ClaimPay, ShopInfo } from '../domain/shop';
+import type { GallaData, GallaDay, GallaEntry } from '../domain/galla';
 import type { Profile } from '../domain/profile';
 import { voiceMode } from './voice/mode';
 
@@ -100,6 +101,20 @@ export const api = {
     set: (p: Partial<Omit<Profile, 'orb'>> & { orb?: Partial<Profile['orb']> }) =>
       req('/api/profile', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p) }).then(r => j<Profile>(r)),
   },
+  galla: {
+    get: (date: string) => req(`/api/galla?date=${date}`).then(r => j<GallaData>(r)),
+    add: (date: string, rows: { head: number; text: string; amount_paise: number }[]) => post('/api/galla/entry', { date, rows }).then(r => j<{ rows: GallaEntry[] }>(r)),
+    del: (id: string) => req(`/api/galla/entry/${id}`, { method: 'DELETE' }).then(r => j(r)),
+    day: (date: string, p: Partial<Omit<GallaDay, 'id' | 'opening_paise' | 'counted_paise' | 'coins_paise'>> & { opening_paise?: number | null; counted_paise?: number | null; coins_paise?: number | null; closed?: boolean }) => post('/api/galla/day', { date, ...p }).then(r => j<GallaData>(r)),
+    /** Download the day's Excel (signed-in fetch, then save). */
+    async xlsx(date: string) {
+      const r = await req(`/api/galla/xlsx?date=${date}`);
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob()); a.download = `galla-${date}.xlsx`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    },
+  },
   shop: {
     get: () => req('/api/shop').then(r => j<ShopData>(r)),
     addMoves: (rows: Partial<Move>[]) => post('/api/shop/moves', { rows }).then(r => j<{ rows: Move[] }>(r)),
@@ -135,6 +150,14 @@ void import('./store').then(({ useStore }) => useStore.subscribe((s, prev) => {
 }));
 
 /** Reload the shop book (stock, udhaar, scheme money) into the store. */
+export async function refreshGalla(date?: string) {
+  const { useStore } = await import('./store');
+  const d = date ?? useStore.getState().gallaDate;
+  const g = await api.galla.get(d);
+  if (useStore.getState().gallaDate === d) useStore.setState({ galla: g });
+  return g;
+}
+
 export async function refreshShop() {
   const { useStore } = await import('./store');
   useStore.setState({ shop: await api.shop.get() });
