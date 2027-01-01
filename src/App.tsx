@@ -26,9 +26,10 @@ import { startLive, stopLive } from './utils/live';
 import { startSfx } from './utils/voice/sfx';
 import { ThemeToggle } from './components/ThemeToggle';
 import { VoiceStyle } from './components/VoiceStyle';
+import { CASHBOOK_ONLY } from './domain/mode';
 
 // For now the app is only the Galla cash book: no menu, no other pages (set false to bring them back).
-const GALLA_ONLY = true;
+const GALLA_ONLY = CASHBOOK_ONLY;
 // Pages kept but not in the menu for now (voice can still open them).
 const HIDDEN: Screen[] = ['settings', 'catalog', 'po'];
 const NAV = [

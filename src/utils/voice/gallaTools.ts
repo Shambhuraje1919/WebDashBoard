@@ -16,7 +16,7 @@ const SAME_ADD_MS = 20_000;
 // same lines and amounts this soon is the same entry, but only when neither names a real particular
 // (the text is just the line's name). "nashta 100" then "stationery bill 100" are two entries.
 const SAME_AMOUNT_MS = 8_000;
-let lastAdd: { key: string; amounts: string | null; at: number } | null = null;
+let lastAdd: { key: string; amounts: string | null; at: number; ids: string[] } | null = null;
 const headOf = (k?: string): Head | null => (k ? (HEAD_KEYS as Record<string, Head>)[k.trim().toLowerCase()] ?? (Number(k) >= 1 && Number(k) <= 8 ? Number(k) as Head : null) : null);
 
 async function open(head?: Head) {
@@ -31,6 +31,9 @@ async function data(): Promise<GallaData> {
 }
 // The line names as the page shows them (the T on the Cash Book page).
 const LABEL: Record<Head, string> = { 1: 'Wholesale', 2: 'Countersale', 3: 'Receipt', 4: 'Receipt', 5: 'Expense', 6: 'Card/Online', 7: 'O/S', 8: 'Cash' };
+/** Entry names with capital letters, as on paper: "petrol expenses" -> "Petrol Expenses", "nashta and tea" -> "Nashta and Tea". */
+const SMALL = new Set(['and', 'aur', 'ka', 'ke', 'ki', 'ko', 'se', 'of', 'for', 'ya', 'or', 'mein']);
+const title = (t: string) => t.trim().replace(/\s+/g, ' ').split(' ').map((w, i) => (i && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 type Saved = { notes: Record<string, number> | null; counted_paise: number | null; coins_paise: number | null };
 const saved = (g: GallaData): Saved => ({ notes: g.day.notes ?? null, counted_paise: g.day.counted_paise ?? null, coins_paise: g.day.coins_paise ?? null });
 /** Put the closing count back exactly as it was (notes merge on the server, so clear first). */
@@ -55,7 +58,8 @@ const WRITES = new Set(['add', 'opening', 'count', 'reason', 'delete', 'edit', '
 function tail(g: GallaData) {
   const s = statement(g);
   if (s.diff == null || !s.diff) return `Hona chahiye ${rs(s.closing)}.${s.diff === 0 ? ' Barabar.' : ''}`;
-  return `Hona chahiye ${rs(s.closing)}. ${s.diff > 0 ? `${rs(s.diff)} extra.` : `${rs(-s.diff)} kam.`}`;
+  // where Extra / Short comes from: the cash counted against what the book says
+  return `Counter mein ${rs(s.counted!)}, hona chahiye ${rs(s.closing)}, isliye ${s.diff > 0 ? `${rs(s.diff)} extra` : `${rs(-s.diff)} kam`}.`;
 }
 /** "Counter mein 10,000" / "chai 139 (Expense)": what was written, in the page's words. */
 const said = (r: { head: Head; text: string; amount_paise: number }) =>
@@ -75,21 +79,23 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
         const h = headOf(it.head), amt = Math.round(Number(it.amount) * 100);
         if (!h) return { ok: false, say: `${it.text ?? 'Ye'} kis line mein?` };
         if (!(amt > 0)) return { ok: false, say: `${it.text ?? LABEL[h]} kitna?` };
-        rows.push({ head: h, text: (it.text ?? '').trim() || HEADS[h], amount_paise: amt });
+        rows.push({ head: h, text: title(it.text ?? '') || HEADS[h], amount_paise: amt });
       }
       if (!rows.length) return { ok: false, say: 'Kitna likhun?' };
       const key = date + JSON.stringify(rows.map(r => [r.head, r.amount_paise, r.text.toLowerCase()]).sort());
       const generic = rows.every(r => said(r).includes(' mein '));
       const amounts = generic ? date + JSON.stringify(rows.map(r => [LABEL[r.head], r.amount_paise]).sort()) : null;
       const since = lastAdd ? Date.now() - lastAdd.at : Infinity;
-      if (!a.again && lastAdd && ((lastAdd.key === key && since < SAME_ADD_MS) || (amounts != null && lastAdd.amounts === amounts && since < SAME_AMOUNT_MS))) {
+      const stillThere = !!lastAdd && (!lastAdd.ids.length || (await data()).entries.some(e => lastAdd!.ids.includes(e.id)));
+      if (!a.again && lastAdd && stillThere && ((lastAdd.key === key && since < SAME_ADD_MS) || (amounts != null && lastAdd.amounts === amounts && since < SAME_AMOUNT_MS))) {
         await open(rows[rows.length - 1].head);
         return { ok: true, say: 'Ye pehle hi likh diya.' };
       }
-      lastAdd = { key, amounts, at: Date.now() };
+      lastAdd = { key, amounts, at: Date.now(), ids: [] };
       await open(rows[rows.length - 1].head);
       const { rows: saved } = await api.galla.add(date, rows);
-      pushUndo(`Galla: ${rows.map(r => r.text).join(', ')} hata`, () => Promise.all(saved.map(e => api.galla.del(e.id))).then(() => refreshGalla(date)));
+      lastAdd.ids = saved.map(e => e.id);
+      pushUndo(`${rows.map(r => r.text).join(', ')} hata`, () => Promise.all(saved.map(e => api.galla.del(e.id))).then(() => refreshGalla(date)));
       await refreshGalla(date);
       return { ok: true, say: rows.length === 1 && said(rows[0]).includes(' mein ') ? `${said(rows[0])} likh diya.` : `Likh diya: ${rows.map(said).join(', ')}.` };
     }
@@ -129,6 +135,12 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
     }
     case 'total': {
       const g = await data(), s = statement(g);
+      // the page's two totals (they always match): Inward = opening + money in + Extra; Outward = money out + Short + Closing
+      if (a.head === 'inward' || a.head === 'outward') {
+        const cl = s.counted ?? s.closing, extra = s.diff != null && s.diff > 0 ? s.diff : 0, short = s.diff != null && s.diff < 0 ? -s.diff : 0;
+        return { ok: true, say: a.head === 'inward' ? `Inward total ${rs(s.opening + s.receipts + extra)}.` : `Outward total ${rs(s.payments + cl + short)}.` };
+      }
+      if (a.head === 'closing') return { ok: true, say: `Closing balance ${rs(s.counted ?? s.closing)}.` };
       const h = headOf(a.head);
       if (h) { const hs = h === 3 || h === 4 ? [3, 4] as Head[] : [h]; return { ok: true, say: `${LABEL[h]}: ${rs(hs.reduce((t, x) => t + (s.heads[x] ?? 0), 0))}.` }; }
       return { ok: true, say: tail(g) };
@@ -176,7 +188,7 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       const { e, ask } = pick(g, q);
       if (ask) return { ok: false, say: ask };
       if (!e) return { ok: false, say: `${a.text} ki entry nahi mili.` };
-      const row = { head: h ?? e.head, text: nt || e.text, amount_paise: to && to > 0 ? to : e.amount_paise };
+      const row = { head: h ?? e.head, text: nt ? title(nt) : e.text, amount_paise: to && to > 0 ? to : e.amount_paise };
       await open(row.head);
       await api.galla.del(e.id);
       const { rows: [n] } = await api.galla.add(date, [row]);

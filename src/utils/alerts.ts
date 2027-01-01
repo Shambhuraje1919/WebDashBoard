@@ -1,6 +1,7 @@
 // Scheme expiry alerts: shared by the banner, the voice tool and the call greeting.
 import { useStore } from './store';
 import type { Scheme } from '../domain/types';
+import { CASHBOOK_ONLY } from '../domain/mode';
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 export const daysLeft = (end: string) => Math.round((new Date(end + 'T00:00:00').getTime() - new Date(iso(new Date()) + 'T00:00:00').getTime()) / 86_400_000);
@@ -27,6 +28,8 @@ export async function greetingNote() {
 }
 
 async function greetingBase() {
+  // Cash book: just the short hello. The shop report (stock, schemes, money due) is for the full app.
+  if (CASHBOOK_ONLY) return 'Say exactly: "Haan ji, boliye?" Nothing else.';
   const bkey = 'brief-said', bday = iso(new Date());
   if (typeof localStorage !== 'undefined' && localStorage.getItem(bkey) !== bday && useStore.getState().shop) {
     const { briefingText } = await import('./voice/shopTools');

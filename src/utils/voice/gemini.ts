@@ -55,6 +55,10 @@ export class GeminiVoice implements Driver {
   resumeNote?: string;
   /** Resumed connection: the conversation continues, so no greeting. */
   quiet = false;
+  /** Her opening hello is playing: the mic sends silence, so a loud phone speaker can't make her answer herself. */
+  private greeting = false;
+  private greetCap = 0; // never longer than 8 s, even if her hello never arrives
+  private greetEnd = Infinity; // audio-clock time her hello finishes playing (known once its turn is complete)
   /** Latest handle from Google to resume this conversation on a new connection ('' = none yet). */
   resumeHandle = '';
   /** Google closed this connection. */
@@ -111,7 +115,7 @@ export class GeminiVoice implements Driver {
     this.worklet.port.onmessage = e => this.onMicChunk(e.data as ArrayBuffer);
     useStore.getState().setVoice('idle');
     if (!this.quiet) (this.resumeNote ? Promise.resolve(this.resumeNote)
-      : voiceMode.onboard ? Promise.resolve(`Say exactly: "${currentQuestion()}"`) : greetingNote()).then(t => this.note(t, true));
+      : voiceMode.onboard ? Promise.resolve(`Say exactly: "${currentQuestion()}"`) : greetingNote()).then(t => { this.greeting = !this.resumeNote && !voiceMode.onboard; this.greetCap = this.ctx.currentTime + 8; this.note(t, true); });
   }
 
   stop() {
@@ -152,7 +156,8 @@ export class GeminiVoice implements Driver {
     // Echo guard: while the assistant is speaking (and 300 ms after), the speaker leaks into the mic and the
     // model "hears itself". Send silence then, unless the owner is clearly louder (barge-in still works).
     const playing = this.sources.size > 0 || this.ctx.currentTime < this.nextTime + 0.3;
-    if (playing && level < ECHO_RMS) {
+    if (this.greeting && (this.ctx.currentTime > this.greetEnd + 0.4 || this.ctx.currentTime > this.greetCap)) this.greeting = false;
+    if ((playing || this.greeting) && (this.greeting || level < ECHO_RMS)) {
       this.loudRun = 0;
       this.session.sendRealtimeInput({ audio: { data: toB64(new Uint8Array(ab.byteLength)), mimeType: 'audio/pcm;rate=16000' } });
       return;
@@ -205,6 +210,7 @@ export class GeminiVoice implements Driver {
       if (!this.muted) this.outText += sc.outputTranscription.text;
     }
     if (sc?.turnComplete) {
+      if (this.greeting && this.greetEnd === Infinity) this.greetEnd = Math.max(this.nextTime, this.ctx.currentTime);
       if (this.inText.trim()) { st.addLine({ who: 'you', text: this.inText.trim() }); vlog('you', { text: this.inText.trim() }); }
       // Transcription sometimes comes back in a stray script ("ÛÛ’Û”"); the audio itself is fine. Keep Latin text only.
       // Stopped by the owner: show only what was actually heard.

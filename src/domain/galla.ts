@@ -52,4 +52,5 @@ export function statement(d: GallaData): Statement {
 }
 
 /** 4,90,600 (Indian grouping, whole rupees). */
-export const inr = (paise: number) => Math.round(paise / 100).toLocaleString('en-IN');
+/** ₹ as the page shows it: whole rupees, or with paise when there are any (235.50, not 236). */
+export const inr = (paise: number) => (Math.round(paise) % 100 ? (paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : Math.round(paise / 100).toLocaleString('en-IN'));
