@@ -191,6 +191,21 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       }
       if (a.head === 'closing') return { ok: true, say: `Closing balance ${rs(s.counted ?? s.closing)}.` };
       if (a.head === 'opening') { await open(); return { ok: true, say: `Opening ${rs(s.opening)}.` }; }
+      if (a.head === 'all') {
+        // a name that is just the line's own name ("Counter Sale" on Countersale) is not said again
+        const plain = (t: string, h: Head) => [LABEL[h], HEADS[h], 'counter sale', 'cash sale', 'card'].some(x => x.toLowerCase().replace(/\s+/g, '') === t.toLowerCase().replace(/\s+/g, ''));
+        // "aaj kya kya likha hai": the whole day by ear, line by line (names when a line has 3 or fewer), then the closing
+        await open();
+        const groups: Head[][] = [[1], [2], [3, 4], [5], [6], [7], [8]];
+        const parts = groups.map(hs => {
+          const es = g.entries.filter(e => hs.includes(e.head));
+          if (!es.length) return '';
+          const sum = es.reduce((t, e) => t + e.amount_paise, 0);
+          return `${LABEL[hs[0]]} ${rs(sum)}${es.length > 1 && es.length <= 3 ? ` (${es.map(e => `${e.text} ${rs(e.amount_paise)}`).join(', ')})` : es.length === 1 && !plain(es[0].text, hs[0]) ? ` (${es[0].text})` : ''}`;
+        }).filter(Boolean);
+        if (!parts.length && s.counted == null) return { ok: true, say: `Aaj abhi koi entry nahi hai. Opening ${rs(s.opening)}.` };
+        return { ok: true, say: `Opening ${rs(s.opening)}. ${parts.length ? parts.join('. ') + '. ' : ''}${tail(g)}` };
+      }
       const h = headOf(a.head);
       if (h) {
         const hs = h === 3 || h === 4 ? [3, 4] as Head[] : [h];
