@@ -163,3 +163,7 @@ html[data-theme='dark'] .gwrap:has(.galla.gx.flat) .gleaf-card { background: #1B
 /* Opening Balance and Closing Balance stand out: bold label and amount. */
 .galla.gx.flat .gx-r.op > span:first-child, .galla.gx.flat .gx-r.cl > span:first-child { font-weight: 700 !important; color: var(--c-olive) !important; }
 .galla.gx.flat .gx-r.op > .hand, .galla.gx.flat .gx-r.cl > .hand { font-weight: 700 !important; font-size: 11px; color: var(--c-ink) !important; }
+
+/* Shop name at the top (in place of the logo picture), next to the menu */
+.workspace:has(.galla.gx.flat) .gshop { flex: 1; min-width: 0; margin-left: 12px; font: 700 17px 'Plus Jakarta Sans', sans-serif; color: #2F3328; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme='dark'] .workspace:has(.galla.gx.flat) .gshop { color: #E6E3D8; }

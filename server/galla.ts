@@ -119,29 +119,35 @@ async function gallaBook(date: string) {
     return row;
   };
   const [y, m, dd] = date.split('-');
-  const shri = ws.addRow(['॥ श्री ॥']);
-  ws.mergeCells(shri.number, 1, shri.number, 4);
-  shri.getCell(1).alignment = { horizontal: 'center' };
-  shri.font = { bold: true, size: 13, color: { argb: 'FFB3261E' } };
+  // Same as the page: Inward (opening + money in + Extra) and Outward (money out + Short + Closing Balance), totals equal.
+  const closing = s.counted ?? s.closing, extra = s.diff != null && s.diff > 0 ? s.diff : 0, short = s.diff != null && s.diff < 0 ? -s.diff : 0;
+  const amt = (hs: Head[]) => rs(hs.reduce((t, h) => t + (s.heads[h] ?? 0), 0)) || null;
   ws.addRow([profile.get().shop_name || 'Cash Book']).font = { bold: true, size: 14 };
-  ws.addRow(['Receipt & Payment Statement', null, 'Date', `${dd}/${m}/${y}`]).font = bold;
-  add(['', 'Particulars', '₹', '₹'], { b: true, line: true });
-  add(['A', 'Opening cash balance', null, rs(s.opening)], { b: true });
-  add(['B', '+ Receipts', null, rs(s.receipts)], { b: true });
-  for (const h of [1, 2, 3, 4] as Head[]) add([h, HEADS[h], rs(s.heads[h]) || null, null]);
-  add(['C', '− Payments', null, rs(s.payments)], { b: true });
-  for (const h of [5, 6, 7, 8] as Head[]) add([h, HEADS[h], rs(s.heads[h]) || null, null]);
-  add(['', 'Closing balance (A+B−C)', null, rs(s.closing)], { b: true, dbl: true });
-  if (s.counted != null) {
-    add(['', 'Cash counted', null, rs(s.counted)]);
-    add(['', s.diff! >= 0 ? 'Extra' : 'Short', null, rs(Math.abs(s.diff!))], { b: true });
-    if (d.day.extra_note) add(['', `Reason: ${d.day.extra_note}`, null, null]);
-  }
+  ws.addRow(['Daily statement', null, 'Date', `${dd}/${m}/${y}`]).font = bold;
+  ws.addRow([]);
+  add(['', 'Inward', null, '₹'], { b: true, line: true });
+  add(['', 'Opening Balance', null, rs(s.opening)], { b: true });
+  add([1, 'Wholesale', null, amt([1])]);
+  add([2, 'Countersale', null, amt([2])]);
+  add([3, 'Receipt', null, amt([3, 4])]);
+  add(['', 'Extra', null, rs(extra) || null]);
+  add(['', 'Total', null, rs(s.opening + s.receipts + extra)], { b: true, dbl: true });
+  ws.addRow([]);
+  add(['', 'Outward', null, '₹'], { b: true, line: true });
+  add([4, 'Expense', null, amt([5])]);
+  add([5, 'Card/Online', null, amt([6])]);
+  add([6, 'O/S', null, amt([7])]);
+  add([7, 'Cash', null, amt([8])]);
+  add(['', 'Short', null, rs(short) || null]);
+  add(['', s.counted == null ? 'Closing Balance (not counted)' : 'Closing Balance', null, rs(closing)], { b: true });
+  add(['', 'Total', null, rs(s.payments + closing + short)], { b: true, dbl: true });
+  if (d.day.extra_note) add(['', `Reason: ${d.day.extra_note}`, null, null]);
+  const NAME: Record<Head, string> = { 1: 'Wholesale', 2: 'Countersale', 3: 'Receipt (O/s)', 4: 'Receipt', 5: 'Expense', 6: 'Card/Online', 7: 'O/S', 8: 'Cash' };
   for (const h of HEAD_IDS) {
     const rows = d.entries.filter(e => e.head === h);
     if (!rows.length) continue;
     ws.addRow([]);
-    add([h, `${HEADS[h]} — entries`, null, null], { b: true, line: true });
+    add(['', `${NAME[h]} — entries`, null, null], { b: true, line: true });
     add(['Time', 'Particulars', '₹', 'By'], { b: true });
     for (const e of rows) {
       const t = new Date(new Date(e.at).getTime() + 5.5 * 3600e3).toISOString().slice(11, 16);
@@ -151,7 +157,7 @@ async function gallaBook(date: string) {
   }
   if (Object.values(d.day.notes ?? {}).some(q => q > 0) || d.day.coins_paise) {
     ws.addRow([]);
-    add(['', 'Cash details (note count)', null, null], { b: true, line: true });
+    add(['', 'Closing Balance — note count', null, null], { b: true, line: true });
     for (const n of NOTES) { const q = d.day.notes?.[n] ?? 0; if (q) add([`${n} ×`, q, rs(n * 100 * q), null]); }
     if (d.day.coins_paise) add(['', 'Coins', rs(d.day.coins_paise), null]);
   }

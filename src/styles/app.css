@@ -917,8 +917,9 @@ button.avatar { border: 0; cursor: pointer; }
 html[data-theme='dark'] .vd-orb.spirit .spirit-chip { background: #1B1D17; }
 html[data-theme='dark'] .vd-orb.spirit .spirit-chip.on { background: #E8641B; color: #1B1D17; }
 /* Docked (Cash Book): bottom-left corner, peeking over the name chip; the page leaves room for him at the end. */
-.voice-dock.docked { left: 14px !important; right: auto !important; top: auto !important; bottom: calc(6px + env(safe-area-inset-bottom)) !important; }
-.voice-dock.docked .vd-orb.spirit { cursor: pointer; }
+.voice-dock.docked { left: var(--dock-x, 14px) !important; right: auto !important; top: auto !important; bottom: calc(6px + env(safe-area-inset-bottom)) !important; }
+.voice-dock.docked .vd-orb.spirit { cursor: grab; touch-action: none; }
+.voice-dock.docked.dragging .vd-orb.spirit { cursor: grabbing; }
 .workspace:has(.voice-dock.docked) .content { padding-bottom: 150px !important; }
 
 /* Docked Ember fades while the page scrolls (VoiceDock adds html.dock-scrolling) */

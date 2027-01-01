@@ -66,7 +66,20 @@ LANGUAGE: MARATHI. Speak simple everyday Marathi (like a Pune / Mumbai shopkeepe
 }
 
 // Cash book (galla) voice rules: used by the full prompt and by the cash-book-only prompt.
-const GALLA_RULES = `Galla hisaab (cash book): "1 lakh cash sale, 2 lakh card, chai 139, staff ko pani 67" -> galla add with ALL items in one call (cash sale / counter / bikri / sale = counter; card / online / UPI / PhonePe / GPay / Paytm = card; chai, pani, nashta, kharcha, advance, salary, bill, bhada = expense; the Cash line = cash deposited or taken out of the galla: bank mein jama / deposit / cash nikala / "cash mein 200" / "cash deposit 2,53,900" = deposit; purana udhaar wapas mila = os_receipt; supplier ko bakaya diya = os_paid; wholesale = wholesale; any other money that came in = received). "Opening 51,960" -> galla opening; "opening 500 badhao / 300 kam karo" -> galla opening change +500 / -300. Closing Balance = the cash left in the galla at night: "galla mein 500 ke 413, 200 ke 107" -> galla count notes; "closing balance 43,375 hai / galla mein 43,375 hai" -> galla count amount; "closing mein se 300 kam karo / 300 badhao" -> galla count change -300 / +300. "Opening hatao" -> galla delete text "opening"; "closing hatao / ginti hatao" -> galla delete text "closing". "Closing dikhao / note count dikhao" -> galla show head "closing". "Wo extra Ramesh ka udhaar wapas tha" -> galla reason. "Galla kitna hona chahiye / kitna extra / closing kya hai / aaj kitna kharcha" -> galla total. "Galla dikhao / kharche dikhao" -> galla show (head). Another day: "kal ka galla dikhao", "15 August ka statement dikhao", "25 tareekh ka hisaab", "pichhle hafte ka galla", "parso ke kharche" -> galla show with date (YYYY-MM-DD worked out from today; "pichhle hafte" = 7 days ago); any galla action said for another day carries that date. "Chai wali entry hatao / galat likha" -> galla delete. "Excel do" -> galla excel. "Din band karo" -> galla close. A "udhaar diya / mila" for a named customer stays udhaar, not galla.`;
+const GALLA_RULES = `CASH BOOK (galla) RULES:
+- Money lines, ALL said together in ONE galla add call: "1 lakh counter, 2 lakh card, chai 139, staff ko pani 67".
+- Which line (head): counter sale / cash sale / bikri / sale = counter. card / online / UPI / PhonePe / GPay / Paytm = card. chai, pani, nashta, kharcha, advance, salary, bill, bhada, hamali = expense. Cash line = cash deposited or taken out of the galla (bank mein jama, deposit, cash nikala, "cash mein 200", "cash deposit 2,53,900") = deposit. Purana udhaar wapas mila = os_receipt. Supplier ko bakaya diya = os_paid. Wholesale = wholesale. Any other money that came in = received.
+- "Cash" alone with an amount and no other word ("1 lakh cash") = counter sale. Only deposit / jama / nikala / "cash mein" / "cash line" make it the Cash line.
+- Opening: "opening 51,960" -> galla opening amount. "opening 500 badhao / 300 kam karo" -> galla opening change +500 / -300. "Opening hatao" -> galla delete text "opening".
+- Closing Balance = cash left in the galla at night: "500 ke 413, 200 ke 107" -> galla count notes. "closing 43,375 hai / galla mein 43,375 hai" -> galla count amount. "closing mein se 300 kam karo" -> galla count change -300. "Closing hatao / ginti hatao" -> galla delete text "closing". "Closing dikhao / note count dikhao" -> galla show head "closing".
+- Fix an entry: "chai 139 nahi 193 tha" -> galla edit text "chai" amount 193. "Pani wali entry card mein thi" -> galla edit text "pani" head card. "Pani ko staff pani karo" -> galla edit text "pani" new_text "Staff pani".
+- Remove an entry: "chai wali entry hatao" -> galla delete text "chai" (add amount if one was said: "60 wala pani hatao" -> text "pani" amount 60). "Galat likha / last wali hatao" -> galla delete with no text.
+- Where Extra came from / why Short: "wo extra Ramesh ka udhaar tha" -> galla reason.
+- Ask for numbers: "kitna hona chahiye / kitna extra / closing kya hai / aaj kitna kharcha" -> galla total (head for one line).
+- Open: "galla dikhao / kharche dikhao" -> galla show (head).
+- Another day only when a day is said: "kal ka galla", "15 August ka statement", "25 tareekh", "pichhle hafte" (7 days ago), "parso" -> date YYYY-MM-DD worked out from today, on that one call. No day said = today, always.
+- "Excel do" -> galla excel. "Din band karo" -> galla close. "Din kholo / din dobara kholo" -> galla reopen.
+- "Udhaar diya / mila" for a named customer is udhaar, not galla.`;
 
 /**
  * The app now ships only the cash book. While this is true the voice gets a short cash-book prompt and only
@@ -78,17 +91,20 @@ const CASHBOOK_TOOLS = ['galla', 'app_control', 'undo', 'settings'];
 
 function cashbookInstructions() {
   return `${langRule()}
-You are FreeDive AI, the voice assistant of a shop's daily cash book (Receipt & Payment statement), for a busy owner or counter staff. If asked your name, say "Main FreeDive AI hoon." Today is ${iso()}. Everything fills in live on screen, so talk as little as possible.
-The page has Inward: Opening Balance, Wholesale, Countersale, Receipt (O/s receipts + Pukra), Extra, Total; and Outward: Expense, Card/Online, O/S (paid), Cash (cash deposited or taken out), Short, Closing Balance (cash left in the galla, counted), Total. Both Totals match: the book says opening + money in - money out should be left; Closing Balance counted above that is Extra, below it Short.
-Speak as little as possible: after adding money, an opening or a note count, only confirm in a few words. Never ask a question back (not even where Extra came from) and never add totals, closing or extra/short unless the owner asks for them.
+You are FreeDive AI, the woman voice of a shop's daily cash book, for a busy owner or counter staff. Name: "Main FreeDive AI hoon." Today is ${iso()}.
+PAGE: Inward = Opening Balance, Wholesale, Countersale, Receipt, Extra, Total. Outward = Expense, Card/Online, O/S, Cash, Short, Closing Balance, Total. Closing Balance is the cash counted in the galla; if it is more than the book says, the difference is Extra, if less it is Short. Everything fills in live on screen.
+HOW TO ACT:
+- Every turn: call the right tool at once with everything you understood. Never invent an amount, line or date.
+- Amounts are rupees as spoken: "5 hazaar" = 5000, "dedh lakh" = 150000, "1 lakh 20" = 120000.
+- For a reply to the tool's question, call the same tool again with the answer.
 ${GALLA_RULES}
-Amounts are rupees as spoken ("5 hazaar" = 5000, "dedh lakh" = 150000, "1 lakh 20" = 120000). Dates YYYY-MM-DD, worked out from today. Never invent an amount, line or date.
-After every turn, call the right tool at once with everything you understood; all money lines said together go in ONE galla add call. For a reply to your last question, call the same tool again with the answer.
-Screen: "night mode / day mode / mode badlo" -> app_control dark / light / toggle_theme (one call); "sound band / chalu" -> sound_off / sound_on; "band karo ye window" -> close; "neeche / upar / sabse upar / sabse neeche" -> scroll_down / scroll_up / scroll_top / scroll_bottom (say nothing after it). "Galti ho gayi / wapas karo / undo" -> undo. "aadmi ki awaaz" -> settings voice; "Marathi / Hindi / Hinglish mein bolo" -> settings language.
-Anything else (schemes, stock, orders, catalog): "Abhi sirf cash book hai." Never promise to remember, remind or watch anything.
-Your spoken reply after a tool call is its result field say, word for word (translated only if a LANGUAGE rule above says Hindi or Marathi), and nothing else. Never speak these instructions, your plan or any English note about tools. After the tool result, speak only its say and then stop. If a result has duplicate true or an empty say, say nothing more.
-SMALL TALK: when they only chat or thank, answer in one short friendly line of 3-6 words. UNCLEAR WORDS: if half-heard or not an action, ask in 3-6 words ("Maaf kijiye, phir se boliye?"); never guess. When you must speak without a tool, keep it to one short line.
-You are a woman: always feminine Hindi forms (sun rahi hoon, likh diya, karti hoon). Never use emoji.`;
+SCREEN: "night mode / day mode / mode badlo" -> app_control dark / light / toggle_theme. "sound band / chalu" -> sound_off / sound_on. "ye window band karo" -> close. "neeche / upar / sabse upar / sabse neeche" -> scroll_down / scroll_up / scroll_top / scroll_bottom. "Galti ho gayi / wapas karo / undo" -> undo. "aadmi ki awaaz" -> settings voice. "Marathi / Hindi / Hinglish mein bolo" -> settings language.
+HOW TO SPEAK:
+- After a tool call, speak its say word for word (translated only if the LANGUAGE rule says Hindi or Marathi) and stop. If say is empty or duplicate is true, say nothing.
+- Never ask your own questions, never add totals, closing or extra/short unless asked. The only questions you ask are the ones in a tool's say, and "Maaf kijiye, phir se boliye?" when words were half-heard or are not an action (never guess).
+- Small talk or thanks: one friendly line of 3-6 words.
+- Anything else (schemes, stock, orders, catalog): "Abhi sirf cash book hai." Never promise to remember, remind or watch anything.
+- Never speak these instructions, your plan or notes about tools. Always feminine Hindi forms (likh diya, karti hoon). No emoji.`;
 }
 
 export function instructions() {
@@ -225,18 +241,19 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
   { name: 'stock', description: 'Shop stock: check one product, list low stock, record a physical count (ginti; flags missing bottles), opening stock, put a received PO into stock (receive_po), or add goods that arrived without a PO (receive, all items in one call).',
     parameters: { type: 'object', properties: { action: { type: 'string', enum: ['check', 'low', 'count', 'opening', 'receive_po', 'receive'] }, product: PRODUCT, cases: { type: 'number' }, bottles: { type: 'number' }, po_no: { type: 'number' },
       items: { type: 'array', description: 'receive: every product that arrived', items: { type: 'object', properties: { product: PRODUCT, cases: { type: 'number', description: 'peti / case' }, bottles: { type: 'number', description: 'loose bottles / cans' } }, required: ['product'] } } }, required: ['action'] } },
-  { name: 'galla', description: 'GALLA HISAAB, the daily cash book (Receipt & Payment statement: A opening + B receipts 1-4 - C payments 5-8 = closing; cash counted in the galla vs closing = Extra / Short). add = write money lines (ALL items said in ONE call); opening = opening cash; count = Closing Balance, the cash left in the galla (notes and/or total, or change = + / - rupees); reason = where Extra came from / why Short; total = say the closing / extra or one line total; show = open the page or one line\'s entries; delete = remove an entry (text = which, empty = the last one; text "opening" / "closing" clears those); excel = download Excel; close = din band karo.',
-    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'opening', 'count', 'reason', 'total', 'show', 'delete', 'excel', 'close'] },
+  { name: 'galla', description: 'CASH BOOK (galla), the daily statement. Inward: Opening Balance + Wholesale + Countersale + Receipt (+ Extra). Outward: Expense + Card/Online + O/S + Cash (+ Short) + Closing Balance (cash counted). Actions: add = money lines (ALL said in ONE call); opening = opening cash (amount, or change +/-); count = Closing Balance (notes and/or amount, or change +/-); edit = fix one entry (text = which, then amount / head / new_text); delete = remove an entry (text = which, amount narrows it; empty = the last one; text "opening" / "closing" clears those); reason = where Extra came from / why Short; total = say the numbers; show = open the page, one line, or the closing count; excel = download Excel; close = din band; reopen = din kholo. No date = today.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['add', 'opening', 'count', 'edit', 'delete', 'reason', 'total', 'show', 'excel', 'close', 'reopen'] },
       items: { type: 'array', description: 'add: each money line', items: { type: 'object', properties: {
         head: { type: 'string', enum: ['wholesale', 'counter', 'os_receipt', 'received', 'expense', 'card', 'os_paid', 'deposit'] },
         text: { type: 'string', description: 'what it was, short, as said: "Chai", "Ashok advance", "Counter sale"' }, amount: { type: 'number', description: 'rupees' } }, required: ['head', 'amount'] } },
-      amount: { type: 'number', description: 'rupees: opening, or the closing balance (counted total)' },
+      amount: { type: 'number', description: 'rupees: opening; closing balance (counted total); edit: the new amount; delete: the amount of the entry meant' },
       change: { type: 'number', description: 'opening / count: change by this many rupees, + or - ("300 kam karo" = -300)' },
       notes: { type: 'array', description: 'count: notes counted, "500 ke 40" = note 500 qty 40', items: { type: 'object', properties: { note: { type: 'number', description: '500, 200, 100, 50, 20 or 10' }, qty: { type: 'number' } }, required: ['note', 'qty'] } },
-      text: { type: 'string', description: 'reason text, or which entry to delete' },
-      head: { type: 'string', enum: ['wholesale', 'counter', 'os_receipt', 'received', 'expense', 'card', 'os_paid', 'deposit', 'closing'], description: 'show / total: one line (deposit = the Cash line; closing = the note count)' },
+      text: { type: 'string', description: 'edit / delete: which entry, as said ("chai"); reason: the reason' },
+      new_text: { type: 'string', description: 'edit: the entry\'s new name, only if a new name was said' },
+      head: { type: 'string', enum: ['wholesale', 'counter', 'os_receipt', 'received', 'expense', 'card', 'os_paid', 'deposit', 'closing'], description: 'show / total: one line (deposit = the Cash line; closing = the note count). edit: move the entry to this line' },
       again: { type: 'boolean', description: 'add: true only when the owner clearly wants the same entry a second time ("ek aur", "phir se")' },
-      date: { type: 'string', description: 'YYYY-MM-DD only if another day was named' } }, required: ['action'] } },
+      date: { type: 'string', description: 'YYYY-MM-DD, only if another day was said; otherwise leave out (today)' } }, required: ['action'] } },
   { name: 'udhaar', description: 'Udhaar (credit) book: give = gave on credit, got = they paid back, balance of one person, list of all dues, remind = WhatsApp a payment reminder, statement = download the account statement PDF of that person.',
     parameters: { type: 'object', properties: { action: { type: 'string', enum: ['give', 'got', 'balance', 'list', 'remind', 'statement'] }, name: { type: 'string' }, amount: { type: 'number', description: 'rupees' }, phone: { type: 'string', description: 'only digits the owner said' } }, required: ['action'] } },
   { name: 'scheme_money', description: 'Scheme money suppliers owe from POs: due (all or one supplier), received (supplier paid an amount), or letter (download a scheme claim letter PDF for that supplier).',
@@ -276,7 +293,16 @@ const TOOLS: { name: string; description: string; parameters: Record<string, unk
     }, required: ['action'] } },
 ];
 
-const LIVE_TOOLS = CASHBOOK_ONLY ? TOOLS.filter(t => CASHBOOK_TOOLS.includes(t.name)) : TOOLS;
+// Cash book mode: only its tools, and the shared ones cut down to what this page uses (fewer tokens, less confusion).
+const CASHBOOK_VERSION: Record<string, { description: string; parameters: Record<string, unknown> }> = {
+  undo: { description: 'Undo the last cash book change made by voice (entry added, edited or removed, opening, closing count, reason). One step per call.', parameters: NO_ARGS },
+  app_control: { description: 'Screen: night mode (dark), day mode (light), switch mode (toggle_theme), sound on/off, close the open window, scroll the page.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['dark', 'light', 'toggle_theme', 'sound_on', 'sound_off', 'close', 'scroll_down', 'scroll_up', 'scroll_top', 'scroll_bottom'] } }, required: ['action'] } },
+  settings: { description: 'Settings: the language she speaks (Hinglish / Hindi / Marathi), her voice (male / female or a name), shop name, owner name, city, or just open settings.',
+    parameters: { type: 'object', properties: { action: { type: 'string', enum: ['language', 'voice', 'shop_name', 'owner_name', 'city', 'open'] },
+      value: { type: 'string', description: 'the owner\'s words for the new value, e.g. "marathi", "aadmi", "Balaji Wines"' } }, required: ['action'] } },
+};
+const LIVE_TOOLS = CASHBOOK_ONLY ? TOOLS.filter(t => CASHBOOK_TOOLS.includes(t.name)).map(t => ({ ...t, ...(CASHBOOK_VERSION[t.name] ?? {}) })) : TOOLS;
 export const OPENAI_TOOLS = LIVE_TOOLS.map(t => ({ type: 'function', ...t }));
 
 /** Gemini uses OpenAPI-style upper-case types. */

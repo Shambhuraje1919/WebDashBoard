@@ -110,7 +110,7 @@ export default function App() {
         <header className="topbar">
           {GALLA_ONLY ? (
             <div className="gtop-left">
-              <div className="glogo" title={profile.shop_name || 'FreeDive AI'}>{profile.photo ? <img src={profile.photo} alt="" /> : (profile.shop_name || 'F').slice(0, 1).toUpperCase()}</div>
+              <b className="gshop">{profile.shop_name || 'Cash Book'}</b>
               <details className="gmenu">
                 <summary aria-label="Menu"><Menu size={22} /></summary>
                 <div className="gmenu-pop">

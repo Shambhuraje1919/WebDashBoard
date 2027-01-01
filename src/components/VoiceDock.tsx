@@ -31,6 +31,8 @@ export function VoiceDock({ hidden = false, docked = false }: { hidden?: boolean
   const [pos, setPos] = useState<Pos | null>(loadPos);
   const [dragging, setDragging] = useState(false);
   const [mini, setMini] = useState(false);
+  // Docked: he slides left / right along the bottom only; his spot (left edge, px) is kept.
+  const [dockX, setDockX] = useState<number | null>(() => { const v = Number(localStorage.getItem('vd-dock-x')); return Number.isFinite(v) && v > 0 ? v : null; });
   const drag = useRef<{ sx: number; sy: number; ox: number; oy: number; moved: boolean } | null>(null);
   const justDragged = useRef(false);
   const [, force] = useState(0);
@@ -46,7 +48,6 @@ export function VoiceDock({ hidden = false, docked = false }: { hidden?: boolean
   }, [docked]);
 
   const down = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (docked) return;
     const r = e.currentTarget.getBoundingClientRect();
     drag.current = { sx: e.clientX, sy: e.clientY, ox: r.left + r.width / 2, oy: r.top + r.height / 2, moved: false };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -56,11 +57,14 @@ export function VoiceDock({ hidden = false, docked = false }: { hidden?: boolean
     const dx = e.clientX - d.sx, dy = e.clientY - d.sy;
     if (!d.moved && Math.hypot(dx, dy) < 6) return;
     d.moved = true; setDragging(true); setMini(false);
+    if (docked) { const w = document.querySelector('.voice-dock.docked')?.getBoundingClientRect().width ?? 120; setDockX(Math.max(6, Math.min(window.innerWidth - w - 6, d.ox - w / 2 + dx))); return; }
     setPos(clamp({ x: d.ox + dx, y: d.oy + dy }));
   };
   const up = () => {
     const d = drag.current; drag.current = null;
-    if (d?.moved) { justDragged.current = true; setTimeout(() => { justDragged.current = false; }, 0); setDragging(false); setPos(p => { if (p) localStorage.setItem('vd-pos', JSON.stringify(p)); return p; }); }
+    if (d?.moved) { justDragged.current = true; setTimeout(() => { justDragged.current = false; }, 0); setDragging(false);
+      if (docked) setDockX(x => { if (x != null) localStorage.setItem('vd-dock-x', String(Math.round(x))); return x; });
+      else setPos(p => { if (p) localStorage.setItem('vd-pos', JSON.stringify(p)); return p; }); }
   };
   const click = () => {
     if (justDragged.current) return;
@@ -106,7 +110,7 @@ export function VoiceDock({ hidden = false, docked = false }: { hidden?: boolean
   const style: React.CSSProperties | undefined = p && !docked ? {
     bottom: window.innerHeight - p.y - rr, top: 'auto',
     ...(left ? { left: p.x - rr, right: 'auto' } : { right: window.innerWidth - p.x - rr, left: 'auto' }),
-  } : undefined;
+  } : docked && dockX != null ? { ['--dock-x' as string]: `${Math.min(dockX, window.innerWidth - 126)}px` } : undefined;
 
   return (
     <div key={hop} className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left || docked ? 'left' : ''}${docked ? ' docked' : ''} ${dragging ? 'dragging' : ''}${hop ? ' hop' : ''}${mini && !docked ? ' mini' : ''}`} style={style} role="region" aria-label="Voice assistant" hidden={hidden}>

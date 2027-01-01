@@ -4,7 +4,8 @@ import { useStore } from '../store';
 import { api, refreshGalla } from '../api';
 import { pushUndo } from './undo';
 import { pointAt, find } from './pointer';
-import { HEADS, HEAD_KEYS, statement, inr, type Head, type GallaData } from '../../domain/galla';
+import { HEADS, HEAD_KEYS, statement, inr, type Head, type GallaData, type GallaEntry } from '../../domain/galla';
+import { iso } from '../../domain/shop';
 
 type Result = Record<string, unknown> & { say?: string | null };
 type Item = { head?: string; text?: string; amount?: number };
@@ -30,6 +31,26 @@ async function data(): Promise<GallaData> {
 }
 // The line names as the page shows them (the T on the Cash Book page).
 const LABEL: Record<Head, string> = { 1: 'Wholesale', 2: 'Countersale', 3: 'Receipt', 4: 'Receipt', 5: 'Expense', 6: 'Card/Online', 7: 'O/S', 8: 'Cash' };
+type Saved = { notes: Record<string, number> | null; counted_paise: number | null; coins_paise: number | null };
+const saved = (g: GallaData): Saved => ({ notes: g.day.notes ?? null, counted_paise: g.day.counted_paise ?? null, coins_paise: g.day.coins_paise ?? null });
+/** Put the closing count back exactly as it was (notes merge on the server, so clear first). */
+async function restore(date: string, b: Saved) {
+  let d = await api.galla.day(date, { notes: null, counted_paise: b.notes ? undefined : b.counted_paise, coins_paise: b.coins_paise });
+  if (b.notes) d = await api.galla.day(date, { notes: b.notes, ...(b.counted_paise != null ? { counted_paise: b.counted_paise } : {}) });
+  if (useStore.getState().gallaDate === date) useStore.setState({ galla: d });
+}
+/** Which entry was meant: exact name first, then a part of it; an amount narrows it. Several different ones = ask. */
+function pick(g: GallaData, q: string, amount?: number): { e?: GallaEntry; ask?: string } {
+  const p = amount != null && amount > 0 ? Math.round(amount * 100) : null;
+  let pool = q === 'cash' && !g.entries.some(e => e.text.toLowerCase().includes('cash')) ? g.entries.filter(e => e.head === 8)
+    : !q ? g.entries : g.entries.filter(e => e.text.toLowerCase() === q).length ? g.entries.filter(e => e.text.toLowerCase() === q) : g.entries.filter(e => e.text.toLowerCase().includes(q));
+  if (p != null && pool.some(e => e.amount_paise === p)) pool = pool.filter(e => e.amount_paise === p);
+  const kinds = new Map(pool.map(e => [`${e.text.toLowerCase()}|${e.amount_paise}`, e]));
+  if (q && kinds.size > 1) return { ask: `Kaunsi: ${[...kinds.values()].slice(0, 3).map(e => `${e.text} ${rs(e.amount_paise)}`).join(' ya ')}?` };
+  return { e: [...pool].sort((x, y) => x.at.localeCompare(y.at)).pop() };
+}
+const WRITES = new Set(['add', 'opening', 'count', 'reason', 'delete', 'edit', 'close']);
+
 /** Only when asked ("kitna hona chahiye / closing / extra?"): "Hona chahiye 26,614. 16,761 extra." No questions back. */
 function tail(g: GallaData) {
   const s = statement(g);
@@ -41,9 +62,12 @@ const said = (r: { head: Head; text: string; amount_paise: number }) =>
   r.text.toLowerCase() === LABEL[r.head].toLowerCase() || r.text === HEADS[r.head] || r.text.toLowerCase() === (Object.entries(HEAD_KEYS).find(([, h]) => h === r.head)?.[0] ?? '')
     ? `${LABEL[r.head]} mein ${rs(r.amount_paise)}` : `${r.text} ${rs(r.amount_paise)}`;
 
-export async function gallaTool(a: { action?: string; items?: Item[]; amount?: number; change?: number; notes?: { note?: number; qty?: number }[]; text?: string; head?: string; date?: string; again?: boolean }): Promise<Result> {
-  if (a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) && a.date !== useStore.getState().gallaDate) useStore.setState({ gallaDate: a.date, galla: null });
-  const date = useStore.getState().gallaDate;
+export async function gallaTool(a: { action?: string; items?: Item[]; amount?: number; change?: number; notes?: { note?: number; qty?: number }[]; text?: string; new_text?: string; head?: string; date?: string; again?: boolean }): Promise<Result> {
+  // A day is named only when it was said; without one every voice action is for TODAY, even if the page
+  // was left on another day ("kal ka galla dikhao", then "chai 100" goes to today, not yesterday).
+  const date = a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : iso();
+  if (date !== useStore.getState().gallaDate) useStore.setState({ gallaDate: date, galla: null });
+  if (WRITES.has(a.action ?? '') && a.action !== 'close' && (await data()).day.closed_at) return { ok: false, say: 'Din band hai. Pehle "din kholo" boliye.' };
   switch (a.action) {
     case 'add': {
       const rows: { head: Head; text: string; amount_paise: number }[] = [];
@@ -86,19 +110,21 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       useStore.setState({ gallaCount: true, gallaHead: null });
       if (!Object.keys(notes).length && a.amount == null && a.change == null) { await open(); return { ok: false, say: 'Kitne note?' }; }
       await open();
-      const g0 = await data(), s0 = statement(g0), before = { counted_paise: g0.day.counted_paise ?? null };
+      const g0 = await data(), s0 = statement(g0), before = saved(g0);
       // "closing mein se 300 kam karo": the closing balance (counted, else the book's) changed by that much
       const amount = a.amount == null && a.change != null ? (s0.counted ?? s0.closing) / 100 + Number(a.change) : a.amount;
       if (amount != null && !(amount >= 0)) return { ok: false, say: 'Closing minus nahi ho sakta.' };
       const g = await api.galla.day(date, Object.keys(notes).length ? { notes, ...(amount != null ? { counted_paise: Math.round(amount * 100) } : {}) } : { counted_paise: Math.round(Number(amount) * 100) });
       useStore.setState({ galla: g });
-      if (!Object.keys(notes).length) pushUndo('Closing wapas', () => api.galla.day(date, before).then(d => useStore.setState({ galla: d })));
+      pushUndo('Closing wapas', () => restore(date, before));
       return { ok: true, say: `Closing balance ${rs(statement(g).counted ?? 0)} likh diya.` };
     }
     case 'reason': {
       if (!a.text?.trim()) return { ok: false, say: 'Kya likhun?' };
       await open();
+      const was = (await data()).day.extra_note ?? '';
       const g = await api.galla.day(date, { extra_note: a.text.trim() }); useStore.setState({ galla: g });
+      pushUndo('Reason wapas', () => api.galla.day(date, { extra_note: was }).then(d => useStore.setState({ galla: d })));
       return { ok: true, say: 'Likh diya.' };
     }
     case 'total': {
@@ -126,21 +152,42 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
         return { ok: true, say: `Opening hata diya. Ab ${rs(statement(d).opening)}.` };
       }
       if (/^(closing( balance)?|galla|note( count)?|notes|ginti|count)$/.test(q)) {
-        const before = { notes: g.day.notes ?? null, counted_paise: g.day.counted_paise ?? null, coins_paise: g.day.coins_paise ?? null };
+        const before = saved(g);
         await open();
         const d = await api.galla.day(date, { notes: null, counted_paise: null, coins_paise: null }); useStore.setState({ galla: d });
-        pushUndo('Closing wapas', () => api.galla.day(date, { ...before, notes: before.notes ?? null }).then(x => useStore.setState({ galla: x })));
+        pushUndo('Closing wapas', () => restore(date, before));
         return { ok: true, say: 'Closing ki ginti hata di.' };
       }
-      const cashOnly = q === 'cash' && !g.entries.some(e => e.text.toLowerCase().includes('cash'));
-      const pool = cashOnly ? g.entries.filter(e => e.head === 8) : q ? g.entries.filter(e => e.text.toLowerCase().includes(q)) : g.entries;
-      const e = [...pool].sort((x, y) => x.at.localeCompare(y.at)).pop();
+      const { e, ask } = pick(g, q, a.amount);
+      if (ask) return { ok: false, say: ask };
       if (!e) return { ok: false, say: q ? `${a.text} ki entry nahi mili.` : 'Aaj koi entry nahi hai.' };
       await open(e.head);
       await api.galla.del(e.id);
       pushUndo(`${e.text} ${inr(e.amount_paise)} hata`, () => api.galla.add(date, [{ head: e.head, text: e.text, amount_paise: e.amount_paise }]).then(() => refreshGalla(date)));
       await refreshGalla(date);
       return { ok: true, say: `${said(e)} hata diya.` };
+    }
+    case 'edit': {
+      // "chai 139 nahi 193 tha" / "pani ko staff pani karo" / "wo card mein tha": change one entry in place
+      const g = await data(), q = (a.text ?? '').trim().toLowerCase();
+      const to = a.amount != null ? Math.round(Number(a.amount) * 100) : null, h = headOf(a.head), nt = a.new_text?.trim();
+      if (!q) return { ok: false, say: 'Kaunsi entry badlun?' };
+      if ((to == null || !(to > 0)) && !h && !nt) return { ok: false, say: 'Kya badlun?' };
+      const { e, ask } = pick(g, q);
+      if (ask) return { ok: false, say: ask };
+      if (!e) return { ok: false, say: `${a.text} ki entry nahi mili.` };
+      const row = { head: h ?? e.head, text: nt || e.text, amount_paise: to && to > 0 ? to : e.amount_paise };
+      await open(row.head);
+      await api.galla.del(e.id);
+      const { rows: [n] } = await api.galla.add(date, [row]);
+      pushUndo(`${e.text} wapas`, () => api.galla.del(n.id).then(() => api.galla.add(date, [{ head: e.head, text: e.text, amount_paise: e.amount_paise }])).then(() => refreshGalla(date)));
+      await refreshGalla(date);
+      return { ok: true, say: `Badal diya: ${said(row)}.` };
+    }
+    case 'reopen': {
+      await open();
+      const g = await api.galla.day(date, { closed: false }); useStore.setState({ galla: g });
+      return { ok: true, say: 'Din khul gaya.' };
     }
     case 'excel': {
       await open();
@@ -149,6 +196,7 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
     }
     case 'close': {
       await open();
+      if ((await data()).day.closed_at) return { ok: true, say: 'Din pehle se band hai.' };
       const g = await api.galla.day(date, { closed: true }); useStore.setState({ galla: g });
       const s = statement(g);
       return { ok: true, say: `Din band. Closing ${rs(s.counted ?? s.closing)}.` };
