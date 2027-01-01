@@ -7,7 +7,13 @@ export function pushUndo(label: string, run: Step['run']) {
   if (stack.length > 20) stack.shift();
 }
 
-export async function undoLast(): Promise<{ ok: boolean; say: string }> {
+// Gemini sometimes sends one "wapas karo" as two undo calls: a second one this soon is that echo, not a second undo.
+const ECHO_MS = 3_000;
+let lastUndo = 0;
+
+export async function undoLast(): Promise<{ ok: boolean; say: string; duplicate?: boolean }> {
+  if (Date.now() - lastUndo < ECHO_MS) return { ok: true, say: '', duplicate: true };
+  lastUndo = Date.now();
   const s = stack.pop();
   if (!s) return { ok: false, say: 'Wapas karne ko kuch nahi hai.' };
   try {
@@ -16,7 +22,7 @@ export async function undoLast(): Promise<{ ok: boolean; say: string }> {
     await refreshData().catch(() => {});
     return { ok: true, say: `Wapas kar diya: ${s.label}.` };
   } catch (e) {
-    return { ok: false, say: `Wapas nahi ho paya: ${(e as Error).message}` };
+    return { ok: false, say: `Wapas nahi ho payi: ${(e as Error).message}` };
   }
 }
 export const undoCount = () => stack.length;

@@ -33,7 +33,10 @@ async function data(): Promise<GallaData> {
 const LABEL: Record<Head, string> = { 1: 'Wholesale', 2: 'Countersale', 3: 'Receipt', 4: 'Receipt', 5: 'Expense', 6: 'Card/Online', 7: 'O/S', 8: 'Cash' };
 /** Entry names with capital letters, as on paper: "petrol expenses" -> "Petrol Expenses", "nashta and tea" -> "Nashta and Tea". */
 const SMALL = new Set(['and', 'aur', 'ka', 'ke', 'ki', 'ko', 'se', 'of', 'for', 'ya', 'or', 'mein']);
-const title = (t: string) => t.trim().replace(/\s+/g, ' ').split(' ').map((w, i) => (i && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+// spoken filler at the end of a name: "Card se aaye" -> "Card", "Bank mein jama kiya" -> "Bank mein jama", "Cash mein" -> "Cash"
+const FILLER = /\s+(se|mein|ka|ke|ki|ko)?\s*(aaye|aaya|aayi|aae|mile|mila|mili|diya|diye|di|kiya|kiye|ki|hui|hua|huye|dalwaya|dalwayi|liya|liye|add karo|likho|likh do|karo|hai)$|\s+(se|mein|ka|ke|ki|ko)$/i;
+const clean = (t: string) => { let s = t.trim().replace(/\s+/g, ' '), p; do { p = s; s = s.replace(FILLER, '').trim(); } while (s !== p && s); return s || t.trim(); };
+const title = (t: string) => clean(t).replace(/\s+/g, ' ').split(' ').map((w, i) => (i && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
 type Saved = { notes: Record<string, number> | null; counted_paise: number | null; coins_paise: number | null };
 const saved = (g: GallaData): Saved => ({ notes: g.day.notes ?? null, counted_paise: g.day.counted_paise ?? null, coins_paise: g.day.coins_paise ?? null });
 /** Put the closing count back exactly as it was (notes merge on the server, so clear first). */
@@ -52,7 +55,15 @@ function pick(g: GallaData, q: string, amount?: number): { e?: GallaEntry; ask?:
   if (q && kinds.size > 1) return { ask: `Kaunsi: ${[...kinds.values()].slice(0, 3).map(e => `${e.text} ${rs(e.amount_paise)}`).join(' ya ')}?` };
   return { e: [...pool].sort((x, y) => x.at.localeCompare(y.at)).pop() };
 }
-const WRITES = new Set(['add', 'opening', 'count', 'reason', 'delete', 'edit', 'close']);
+const WRITES = new Set(['add', 'opening', 'count', 'reason', 'delete', 'edit', 'close', 'clear']);
+// "saari entries hatao" asks first; only a "haan" within this time deletes them all
+const CLEAR_ASK_MS = 60_000;
+let clearAsked: { date: string; at: number } | null = null;
+const ECHO_MS = 4_000;
+let lastWrite: { sig: string; at: number } | null = null;
+// the same call with its fields in another order is still the same call
+const stable = (v: unknown): string => Array.isArray(v) ? `[${v.map(stable).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null';
 
 /** Only when asked ("kitna hona chahiye / closing / extra?"): "Hona chahiye 26,614. 16,761 extra." No questions back. */
 function tail(g: GallaData) {
@@ -66,10 +77,17 @@ const said = (r: { head: Head; text: string; amount_paise: number }) =>
   r.text.toLowerCase() === LABEL[r.head].toLowerCase() || r.text === HEADS[r.head] || r.text.toLowerCase() === (Object.entries(HEAD_KEYS).find(([, h]) => h === r.head)?.[0] ?? '')
     ? `${LABEL[r.head]} mein ${rs(r.amount_paise)}` : `${r.text} ${rs(r.amount_paise)}`;
 
-export async function gallaTool(a: { action?: string; items?: Item[]; amount?: number; change?: number; notes?: { note?: number; qty?: number }[]; text?: string; new_text?: string; head?: string; date?: string; again?: boolean }): Promise<Result> {
+export async function gallaTool(a: { action?: string; items?: Item[]; amount?: number; change?: number; notes?: { note?: number; qty?: number }[]; text?: string; new_text?: string; head?: string; date?: string; again?: boolean; sure?: boolean; coins?: number }): Promise<Result> {
+  // Gemini sometimes sends one sentence as two identical calls ("minus 500 opening" twice = -1000):
+  // the same write again within a few seconds is that echo, not a new order.
+  const sig = stable(a);
+  if (WRITES.has(a.action ?? '') && lastWrite && lastWrite.sig === sig && Date.now() - lastWrite.at < ECHO_MS) return { ok: true, say: '', duplicate: true };
+  if (WRITES.has(a.action ?? '') || a.action === 'reopen') lastWrite = { sig, at: Date.now() };
   // A day is named only when it was said; without one every voice action is for TODAY, even if the page
   // was left on another day ("kal ka galla dikhao", then "chai 100" goes to today, not yesterday).
   const date = a.date && /^\d{4}-\d{2}-\d{2}$/.test(a.date) ? a.date : iso();
+  // a day in the future or over a year back is a misheard / mis-worked date ("pichhle hafte" -> 2020): ask
+  if (date > iso() || Date.parse(iso()) - Date.parse(date) > 366 * 864e5) return { ok: false, say: 'Kaunsi tareekh? Din aur mahina boliye.' };
   if (date !== useStore.getState().gallaDate) useStore.setState({ gallaDate: date, galla: null });
   if (WRITES.has(a.action ?? '') && a.action !== 'close' && (await data()).day.closed_at) return { ok: false, say: 'Din band hai. Pehle "din kholo" boliye.' };
   switch (a.action) {
@@ -114,13 +132,18 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       const notes: Record<string, number> = {};
       for (const n of a.notes ?? []) if (n.note && n.qty != null) notes[String(n.note)] = Math.round(Number(n.qty));
       useStore.setState({ gallaCount: true, gallaHead: null });
-      if (!Object.keys(notes).length && a.amount == null && a.change == null) { await open(); return { ok: false, say: 'Kitne note?' }; }
+      const coins = a.coins != null && Number(a.coins) >= 0 ? Math.round(Number(a.coins) * 100) : null; // "18 rupaye chutta"
+      if (!Object.keys(notes).length && a.amount == null && a.change == null && coins == null) { await open(); return { ok: false, say: 'Kitne note?' }; }
       await open();
       const g0 = await data(), s0 = statement(g0), before = saved(g0);
       // "closing mein se 300 kam karo": the closing balance (counted, else the book's) changed by that much
       const amount = a.amount == null && a.change != null ? (s0.counted ?? s0.closing) / 100 + Number(a.change) : a.amount;
       if (amount != null && !(amount >= 0)) return { ok: false, say: 'Closing minus nahi ho sakta.' };
-      const g = await api.galla.day(date, Object.keys(notes).length ? { notes, ...(amount != null ? { counted_paise: Math.round(amount * 100) } : {}) } : { counted_paise: Math.round(Number(amount) * 100) });
+      const patch: Record<string, unknown> = {};
+      if (Object.keys(notes).length) patch.notes = notes;
+      if (coins != null) patch.coins_paise = coins;
+      if (amount != null) patch.counted_paise = Math.round(amount * 100);
+      const g = await api.galla.day(date, patch);
       useStore.setState({ galla: g });
       pushUndo('Closing wapas', () => restore(date, before));
       return { ok: true, say: `Closing balance ${rs(statement(g).counted ?? 0)} likh diya.` };
@@ -141,6 +164,7 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
         return { ok: true, say: a.head === 'inward' ? `Inward total ${rs(s.opening + s.receipts + extra)}.` : `Outward total ${rs(s.payments + cl + short)}.` };
       }
       if (a.head === 'closing') return { ok: true, say: `Closing balance ${rs(s.counted ?? s.closing)}.` };
+      if (a.head === 'opening') { await open(); return { ok: true, say: `Opening ${rs(s.opening)}.` }; }
       const h = headOf(a.head);
       if (h) { const hs = h === 3 || h === 4 ? [3, 4] as Head[] : [h]; return { ok: true, say: `${LABEL[h]}: ${rs(hs.reduce((t, x) => t + (s.heads[x] ?? 0), 0))}.` }; }
       return { ok: true, say: tail(g) };
@@ -178,6 +202,19 @@ export async function gallaTool(a: { action?: string; items?: Item[]; amount?: n
       pushUndo(`${e.text} ${inr(e.amount_paise)} hata`, () => api.galla.add(date, [{ head: e.head, text: e.text, amount_paise: e.amount_paise }]).then(() => refreshGalla(date)));
       await refreshGalla(date);
       return { ok: true, say: `${said(e)} hata diya.` };
+    }
+    case 'clear': {
+      // every entry of the day, only after the owner confirmed (opening and closing count stay)
+      const all = (await data()).entries;
+      if (!all.length) { clearAsked = null; return { ok: false, say: 'Aaj koi entry nahi hai.' }; }
+      const asked = clearAsked && clearAsked.date === date && Date.now() - clearAsked.at < CLEAR_ASK_MS;
+      if (!a.sure || !asked) { clearAsked = { date, at: Date.now() }; await open(); return { ok: false, say: `Saari ${all.length} entries delete karni hain? Haan ya na boliye.` }; }
+      clearAsked = null;
+      await open();
+      await Promise.all(all.map(e => api.galla.del(e.id)));
+      pushUndo(`Saari ${all.length} entries wapas`, () => api.galla.add(date, all.map(e => ({ head: e.head, text: e.text, amount_paise: e.amount_paise }))).then(() => refreshGalla(date)));
+      await refreshGalla(date);
+      return { ok: true, say: `Saari ${all.length} entries hata di.` };
     }
     case 'edit': {
       // "chai 139 nahi 193 tha" / "pani ko staff pani karo" / "wo card mein tha": change one entry in place
