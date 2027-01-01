@@ -108,7 +108,7 @@ export const api = {
     get: (date: string) => req(`/api/galla?date=${date}`).then(r => j<GallaData>(r)),
     add: (date: string, rows: { head: number; text: string; amount_paise: number }[]) => post('/api/galla/entry', { date, rows }).then(r => j<{ rows: GallaEntry[] }>(r)),
     del: (id: string) => req(`/api/galla/entry/${id}`, { method: 'DELETE' }).then(r => j(r)),
-    day: (date: string, p: Partial<Omit<GallaDay, 'id' | 'opening_paise' | 'counted_paise' | 'coins_paise'>> & { opening_paise?: number | null; counted_paise?: number | null; coins_paise?: number | null; closed?: boolean }) => post('/api/galla/day', { date, ...p }).then(r => j<GallaData>(r)),
+    day: (date: string, p: Partial<Omit<GallaDay, 'id' | 'opening_paise' | 'counted_paise' | 'coins_paise' | 'notes'>> & { notes?: Record<string, number> | null; opening_paise?: number | null; counted_paise?: number | null; coins_paise?: number | null; closed?: boolean }) => post('/api/galla/day', { date, ...p }).then(r => j<GallaData>(r)),
     /** Download the day's Excel (signed-in fetch, then save). */
     sheet: (date: string) => req(`/api/galla/sheet?date=${date}`).then(r => j<SheetData>(r)),
     async xlsxBlob(date: string) {

@@ -59,6 +59,7 @@ export function gallaRoutes() {
       if (b[k] === null) delete next[k];
       else if (b[k] !== undefined) { const v = money(b[k]); if (!(v >= 0)) return bad(res, `${k} must be 0 or more`); next[k] = v; }
     }
+    if (b.notes === null) delete next.notes; // clear the note count ("closing hatao")
     if (b.notes && typeof b.notes === 'object') {
       const notes = { ...(cur.notes ?? {}) };
       for (const [k, q] of Object.entries(b.notes)) if ((NOTES as readonly number[]).includes(Number(k)) && Number(q) >= 0) notes[k] = Math.round(Number(q));

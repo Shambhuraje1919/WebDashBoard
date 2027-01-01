@@ -904,3 +904,23 @@ button.avatar { border: 0; cursor: pointer; }
 .voice-dock.mini .vd-orb.spirit .spirit-badge svg { width: 13px; height: 13px; }
 /* Ember shows his whole body: no fade at the bottom (it would hide his shoes). */
 .spirit-host.ember { -webkit-mask: none; mask: none; }
+
+/* Ember peeks over a name chip: the chip sits in front of his lower half (the dock is above his 3D frame). */
+.vd-orb.spirit { overflow: visible; }
+.vd-orb.spirit .spirit-chip { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); z-index: 2; min-width: 112px; padding: 6px 16px;
+  border: 2px solid #E8641B; border-radius: 999px; background: #fff; color: #E8641B; font: 700 13px/1.1 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.08); pointer-events: none; }
+.vd-orb.spirit .spirit-chip.on { color: #fff; background: #E8641B; }
+.voice-dock.mini .spirit-chip, .vd-orb.spirit:not(.ready) .spirit-chip { display: none; }
+/* only his head and shoulders show above the chip */
+.vd-orb.spirit.ready { box-shadow: none !important; }
+html[data-theme='dark'] .vd-orb.spirit .spirit-chip { background: #1B1D17; }
+html[data-theme='dark'] .vd-orb.spirit .spirit-chip.on { background: #E8641B; color: #1B1D17; }
+/* Docked (Cash Book): bottom-left corner, peeking over the name chip; the page leaves room for him at the end. */
+.voice-dock.docked { left: 14px !important; right: auto !important; top: auto !important; bottom: calc(6px + env(safe-area-inset-bottom)) !important; }
+.voice-dock.docked .vd-orb.spirit { cursor: pointer; }
+.workspace:has(.voice-dock.docked) .content { padding-bottom: 150px !important; }
+
+/* Docked Ember fades while the page scrolls (VoiceDock adds html.dock-scrolling) */
+.voice-dock.docked, html:has(.voice-dock.docked) .spirit-host { transition: opacity .25s ease; }
+html.dock-scrolling .voice-dock.docked, html.dock-scrolling .spirit-host { opacity: 0 !important; pointer-events: none !important; }

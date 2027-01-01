@@ -148,7 +148,7 @@ export default function App() {
           {screen === 'settings' && <Settings toast={say} />}
         </main>
       </div>
-      <VoiceDock hidden={screen === 'create'} />
+      <VoiceDock hidden={screen === 'create'} docked={GALLA_ONLY} />
       <CameraSheet />
       <ShareSheet />
       <DocViewer />

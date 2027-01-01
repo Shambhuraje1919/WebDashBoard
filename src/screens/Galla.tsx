@@ -71,13 +71,17 @@ const RIGHT: Line[] = [
 ];
 const TABS = [...LEFT, ...RIGHT].filter(l => l.tab);
 
-/** The T's numbers. Balances like a ledger: Opening + receipts + Extra = payments + cash in the galla (+ bank deposit) + Short. */
+/**
+ * The statement's numbers, as on the owner's sheet. Inward: Opening + receipts + Extra. Outward: Expense, Card/Online,
+ * O/S, Cash (cash deposited or taken out), Short and the Closing Balance (cash left in the galla: counted, else what the
+ * book says). Both totals match: Extra / Short is the gap between the counted cash and the book.
+ */
 function ledger(g: GallaData) {
   const s = statement(g);
   const amt = (hs: Head[]) => hs.reduce((a, h) => a + (s.heads[h] ?? 0), 0);
   const extra = s.diff != null && s.diff > 0 ? s.diff : 0, short = s.diff != null && s.diff < 0 ? -s.diff : 0;
-  const cash = (s.counted ?? s.closing) + amt([8]);
-  return { s, amt, extra, short, cash, left: s.opening + s.receipts + extra, right: amt([5, 6, 7]) + cash + short };
+  const closing = s.counted ?? s.closing;
+  return { s, amt, extra, short, closing, left: s.opening + s.receipts + extra, right: amt([5, 6, 7, 8]) + closing + short };
 }
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 2026-12-31 → "31 Dec 2026" */
@@ -113,7 +117,7 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
     return () => clearTimeout(t);
   }, [head, showCount]);
 
-  const { amt, extra, short, cash, left, right } = ledger(g);
+  const { amt, extra, short, closing, left, right } = ledger(g);
   const sel = head == null ? [] : group(head);
   const v = (p: number) => (p ? inr(p) : '—');
   // A changed amount is written in letter by letter; a new date shows at once (the key resets it).
@@ -152,10 +156,11 @@ function Book({ g, head, toast }: { g: GallaData; head: Head | null; toast: (m: 
         <div className="gx-side">
           <p className="gx-sh"><span>Outward</span><span>Amount</span></p>
           {RIGHT.map(l => <Fragment key={l.label}>{cell(l.label, v(amt(l.heads)), () => pick(l.head), sel.includes(l.head))}</Fragment>)}
-          {cell('Cash', s.counted == null ? <span className="est" title="Abhi gina nahi: hisaab se hona chahiye">{inr(cash)}</span> : inr(cash), count, showCount)}
+          {/* Cash deposited in the bank or taken out of the galla: its own entries, like the lines above. */}
+          {cell('Cash', v(amt([8])), () => pick(8), sel.includes(8))}
           {cell('Short', v(short), undefined, false, short ? 'sh' : '')}
-          {/* The cash left in the galla (counted, or what the book says); tomorrow opens with it. Shown, not added. */}
-          {cell('Closing Balance', inr(s.counted ?? s.closing), undefined, false, 'cl')}
+          {/* The cash left in the galla (counted, or what the book says); tomorrow opens with it. Tap to count the notes. */}
+          {cell('Closing Balance', s.counted == null ? <span className="est" title="Abhi gina nahi: hisaab se hona chahiye">{inr(closing)}</span> : inr(closing), count, showCount, 'cl')}
           {cell('Total', inr(right), undefined, false, 'tot')}
         </div>
       </div>
@@ -248,7 +253,6 @@ function Count({ g, onSave }: { g: GallaData; onSave: (p: Parameters<typeof api.
   const notes = g.day.notes ?? {};
   const set = (n: number, v: string) => { const q = Math.max(0, Math.round(Number(v) || 0)); if (q !== (notes[n] ?? 0)) onSave({ notes: { [n]: q } }); };
   const sum = notesTotal(g.day);
-  const dep = g.entries.filter(e => e.head === 8).reduce((a, e) => a + e.amount_paise, 0);
   return (
     <div className="gx-d count">
       <div className="gx-dr hd"><span>Note</span><span>Kitne <small>· "500 ke 40…"</small></span><span>Amount</span></div>
@@ -262,8 +266,8 @@ function Count({ g, onSave }: { g: GallaData; onSave: (p: Parameters<typeof api.
         <span><input key={`${g.date}-c-${g.day.coins_paise ?? 0}`} className="line" inputMode="numeric" defaultValue={g.day.coins_paise ? g.day.coins_paise / 100 : ''} placeholder="0" aria-label="Sikke" onBlur={e => { const v = paise(e.target.value || '0'); if (v >= 0 && v !== (g.day.coins_paise ?? 0)) onSave({ coins_paise: v }); }} /></span>
         <span className="hand">{g.day.coins_paise ? inr(g.day.coins_paise) : ''}</span>
       </div>
-      {dep > 0 && <div className="gx-dr"><span className="hand">Bank</span><span className="hand">Cash deposit</span><span className="hand">{inr(dep)}</span></div>}
-      <div className="gx-dr tot"><span /><span>Cash{g.day.counted_paise != null && <small className="by"> (bola hua)</small>}</span><span className="hand">{inr((g.day.counted_paise ?? sum) + dep)}</span></div>
+      {/* The notes counted are the Closing Balance (cash left in the galla); a spoken total wins over the notes. */}
+      <div className="gx-dr tot"><span /><span>Closing Balance{g.day.counted_paise != null && <small className="by"> (bola hua)</small>}</span><span className="hand">{inr(g.day.counted_paise ?? sum)}</span></div>
     </div>
   );
 }
