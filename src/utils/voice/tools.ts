@@ -9,6 +9,7 @@ import { snapshot, animate } from './typeFx';
 import { sfx } from './sfx';
 import { downloadPOPdf } from '../poPdf';
 import { pushUndo } from './undo';
+import { nextTurnNo } from './turn';
 import { pointAt, find } from './pointer';
 /** The Open / PDF / WhatsApp button on a saved PO row, when that row is on screen. */
 const poRowBtn = (no: number | undefined, label: string) => {
@@ -549,8 +550,19 @@ export async function runTool(name: string, args: any, onSave: (() => Promise<st
 }
 let lastCall = { sig: '', at: 0, say: '' };
 
+/**
+ * One sentence can come back as several calls in any order ("chai 150 karo, nashta likho, kharcha kitna?" arrived
+ * as total, add, edit). Run the changes first, then din band / din kholo, and questions last, so every answer
+ * already includes the changes. Calls of the same kind keep the model's order.
+ */
+const READS = new Set(['total', 'show', 'excel']);
+const rank = (name: string, args: any) => name !== 'galla' ? 1 : READS.has(args?.action) ? 4 : args?.action === 'close' ? 2 : args?.action === 'reopen' ? 3 : 0;
+export function inOrder<T>(calls: T[], get: (c: T) => { name?: string; args?: any }): T[] {
+  return calls.map((c, i) => ({ c, i, r: rank(get(c).name ?? '', get(c).args) })).sort((x, y) => x.r - y.r || x.i - y.i).map(x => x.c);
+}
+
 /** The owner spoke again: the same request may run again ("scroll down" twice is two scrolls). Only the model's own retries are blocked. */
-export function newTurn() { lastCall.sig = ''; }
+export function newTurn() { lastCall.sig = ''; nextTurnNo(); }
 /** JSON with object keys sorted, so {a,b} and {b,a} give the same text. */
 export const stable = (v: unknown): string =>
   Array.isArray(v) ? `[${v.map(stable).join(',')}]`

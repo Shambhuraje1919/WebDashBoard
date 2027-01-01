@@ -7,7 +7,7 @@ import { currentQuestion } from '../onboard';
 import { api } from '../api';
 import { greetingNote } from '../alerts';
 import { useStore } from '../store';
-import { runTool, newTurn } from './tools';
+import { runTool, newTurn, inOrder } from './tools';
 import { MicRecorder } from './mic';
 import { freq, rms } from './types';
 import type { Driver } from './types';
@@ -127,7 +127,7 @@ export class TextVoice implements Driver {
         break;
       }
       const responses: Part[] = [...heardOk], says: string[] = [];
-      for (const c of calls) {
+      for (const c of inOrder(calls, x => ({ name: x.functionCall.name, args: x.functionCall.args }))) {
         const { name = '', args = {}, id } = c.functionCall;
         const response = await runTool(name, args, this.onSave());
         if (response.say) says.push(response.say);

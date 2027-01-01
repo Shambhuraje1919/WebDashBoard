@@ -3,7 +3,7 @@
 import { greetingNote } from '../alerts';
 import { GoogleGenAI, type LiveServerMessage, type Session } from '@google/genai';
 import { useStore } from '../store';
-import { runTool, newTurn } from './tools';
+import { runTool, newTurn, inOrder } from './tools';
 import { rms, freq, type Driver, type VoiceSession } from './types';
 import { vlog, vlogFlush, vlogStart } from './log';
 import { clean } from './clean';
@@ -226,7 +226,7 @@ export class GeminiVoice implements Driver {
       const functionResponses = [];
       this.toolsRunning++;
       try {
-      for (const fc of m.toolCall.functionCalls) {
+      for (const fc of inOrder(m.toolCall.functionCalls, f => ({ name: f.name, args: f.args }))) {
         const response = await runTool(fc.name || '', fc.args || {}, this.onSave());
         vlog('tool', { name: fc.name, args: (fc.args as any)?.fields ?? fc.args, say: response.say, missing: response.missing, error: response.error });
         functionResponses.push({ id: fc.id, name: fc.name, response });

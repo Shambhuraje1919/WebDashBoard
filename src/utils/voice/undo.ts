@@ -10,10 +10,13 @@ export function pushUndo(label: string, run: Step['run']) {
 // Gemini sometimes sends one "wapas karo" as two undo calls: a second one this soon is that echo, not a second undo.
 const ECHO_MS = 3_000;
 let lastUndo = 0;
+const UNDO_MAX_AGE_MS = 15 * 60_000;
 
 export async function undoLast(): Promise<{ ok: boolean; say: string; duplicate?: boolean }> {
   if (Date.now() - lastUndo < ECHO_MS) return { ok: true, say: '', duplicate: true };
   lastUndo = Date.now();
+  // "galat hai" hours later must not undo something old the owner has forgotten: only recent changes
+  if (stack.length && Date.now() - stack[stack.length - 1].at > UNDO_MAX_AGE_MS) return { ok: false, say: 'Kaunsi entry? Naam boliye.' };
   const s = stack.pop();
   if (!s) return { ok: false, say: 'Wapas karne ko kuch nahi hai.' };
   try {
