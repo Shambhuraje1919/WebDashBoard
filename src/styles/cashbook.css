@@ -167,3 +167,8 @@ html[data-theme='dark'] .gwrap:has(.galla.gx.flat) .gleaf-card { background: #1B
 /* Shop name at the top (in place of the logo picture), next to the menu */
 .workspace:has(.galla.gx.flat) .gshop { flex: 1; min-width: 0; margin-left: 12px; font: 700 17px 'Plus Jakarta Sans', sans-serif; color: #2F3328; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-theme='dark'] .workspace:has(.galla.gx.flat) .gshop { color: #E6E3D8; }
+
+/* Line under the shop name, between it and "Daily statement" */
+.workspace:has(.galla.gx.flat) .topbar { background: linear-gradient(#9A9587, #9A9587) center bottom / calc(100% - 32px) 1px no-repeat !important; }
+html[data-theme='dark'] .workspace:has(.galla.gx.flat) .topbar { background-image: linear-gradient(#4A4F42, #4A4F42) !important; }
+.galla.gx.flat .gx-top { margin-top: 10px !important; }
