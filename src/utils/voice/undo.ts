@@ -5,8 +5,6 @@ const stack: Step[] = [];
 export function pushUndo(label: string, run: Step['run']) {
   stack.push({ label, run, at: Date.now() });
   if (stack.length > 20) stack.shift();
-  // Deletes show a big "Wapas karo" button for a few seconds (UndoToast).
-  if (/delete|hata/i.test(label) && typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('undotoast', { detail: label }));
 }
 
 export async function undoLast(): Promise<{ ok: boolean; say: string }> {

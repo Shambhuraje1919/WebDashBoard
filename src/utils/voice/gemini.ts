@@ -9,6 +9,7 @@ import { vlog, vlogFlush, vlogStart } from './log';
 import { clean } from './clean';
 import { voiceMode } from './mode';
 import { currentQuestion } from '../onboard';
+import { robotChain, type RobotChain } from './robot';
 
 const SPEECH_RMS = 0.02; // local voice-activity threshold (orb state + latency timing)
 const ECHO_RMS = 0.08;   // while the assistant talks, only louder (direct) speech gets through
@@ -22,6 +23,8 @@ export class GeminiVoice implements Driver {
   private micAn: AnalyserNode | null = null;
   private outAn: AnalyserNode | null = null;
   private outGain: GainNode | null = null;
+  private robot: RobotChain | null = null;
+  private unRobot: (() => void) | null = null;
   private sources = new Set<AudioBufferSourceNode>();
   private nextTime = 0;
   private buf = new Uint8Array(256);
@@ -65,11 +68,16 @@ export class GeminiVoice implements Driver {
 
   async connect(s: VoiceSession, mic: MediaStream) {
     const ctx = this.ctx;
-    // Output chain: sources → gain → analyser → speakers
+    // Output chain: sources → gain → analyser (her real voice: lip sync, ring)
+    //                                → robot effect (Settings: Normal / Light / Medium / Strong) → speakers
     this.outGain = ctx.createGain();
     this.outAn = ctx.createAnalyser();
     this.outAn.fftSize = 256;
-    this.outGain.connect(this.outAn).connect(ctx.destination);
+    this.outGain.connect(this.outAn);
+    this.robot = robotChain(ctx, ctx.destination, useStore.getState().profile.robot ?? 0);
+    this.outGain.connect(this.robot.input);
+    // changed in Settings while she talks: the new level is heard at once
+    this.unRobot = useStore.subscribe(s => this.robot?.set(s.profile.robot ?? 0));
 
     // Input chain: mic → analyser + worklet (worklet → muted gain so it keeps being pulled)
     await ctx.audioWorklet.addModule('/pcm-worklet.js');
@@ -114,6 +122,8 @@ export class GeminiVoice implements Driver {
     this.micSrc?.disconnect();
     this.worklet?.disconnect();
     this.outGain?.disconnect();
+    this.unRobot?.(); this.unRobot = null;
+    this.robot?.stop(); this.robot = null;
     try { this.session?.close(); } catch { /* already closed */ }
     this.session = null;
   }

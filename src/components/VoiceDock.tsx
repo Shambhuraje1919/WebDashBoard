@@ -110,7 +110,7 @@ export function VoiceDock({ hidden = false, docked = false }: { hidden?: boolean
   const style: React.CSSProperties | undefined = p && !docked ? {
     bottom: window.innerHeight - p.y - rr, top: 'auto',
     ...(left ? { left: p.x - rr, right: 'auto' } : { right: window.innerWidth - p.x - rr, left: 'auto' }),
-  } : docked && dockX != null ? { ['--dock-x' as string]: `${Math.min(dockX, window.innerWidth - 126)}px` } : undefined;
+  } : docked && dockX != null ? { ['--dock-x' as string]: `${Math.min(dockX, window.innerWidth - 102)}px` } : undefined;
 
   return (
     <div key={hop} className={`voice-dock ${on ? 'on' : ''} v-${voice} ${left || docked ? 'left' : ''}${docked ? ' docked' : ''} ${dragging ? 'dragging' : ''}${hop ? ' hop' : ''}${mini && !docked ? ' mini' : ''}`} style={style} role="region" aria-label="Voice assistant" hidden={hidden}>
@@ -119,8 +119,6 @@ export function VoiceDock({ hidden = false, docked = false }: { hidden?: boolean
       <button ref={spirit.ref} className={`vd-btn vd-orb spirit${spirit.ready ? ' ready' : ''}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onClick={click} aria-label={on ? 'Stop voice' : 'Start voice'} title={on ? 'Stop (drag to move)' : 'Talk (drag to move)'}>
         <FreqRing /><span className="vd-glob" aria-hidden /><span className="vd-glob g2" aria-hidden />
-        {/* Name chip in front of his lower body, so he peeks over it (like a Bitmoji over a name tag). */}
-        <span className={`spirit-chip${on ? ' on' : ''}`} aria-hidden>{on ? (LABEL[voice] ?? 'Ember') : 'Ember'}</span>
       </button>
     </div>
   );

@@ -19,13 +19,13 @@ import { DocViewer } from './components/DocViewer';
 import { CallSheet } from './components/CallSheet';
 import { WhatsAppConnect, WhatsAppButton } from './components/WhatsAppConnect';
 import { ExpiryBanner } from './components/ExpiryBanner';
-import { UndoToast } from './components/UndoToast';
 import { useStore, type Screen } from './utils/store';
 import { auth, refreshData, refreshShop, refreshProfile, type User } from './utils/api';
 import { rt } from './utils/realtime';
 import { startLive, stopLive } from './utils/live';
 import { startSfx } from './utils/voice/sfx';
 import { ThemeToggle } from './components/ThemeToggle';
+import { VoiceStyle } from './components/VoiceStyle';
 
 // For now the app is only the Galla cash book: no menu, no other pages (set false to bring them back).
 const GALLA_ONLY = true;
@@ -116,6 +116,7 @@ export default function App() {
                 <div className="gmenu-pop">
                   <div className="gmenu-who"><b>{profile.shop_name || 'Cash Book'}</b><span>{user.name} · {user.role}</span></div>
                   <div className="gmenu-row"><span>Day / night</span><ThemeToggle /></div>
+                  <div className="gmenu-voice"><VoiceStyle /></div>
                   <button className="gmenu-row" onClick={signOut}><span>Sign out</span><LogOut size={16} /></button>
                 </div>
               </details>
@@ -137,7 +138,6 @@ export default function App() {
         </header>
         <main className="content">
           {!GALLA_ONLY && <ExpiryBanner />}
-          <UndoToast />
           {/* Keep Record mounted so a live voice session survives switching tabs */}
           <div hidden={screen !== 'create'}><CreateScheme toast={say} /></div>
           {screen === 'schemes' && <Schemes toast={say} />}

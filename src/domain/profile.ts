@@ -12,6 +12,7 @@ export interface Profile {
   wa_ai: boolean; // WhatsApp AI on/off
   wa_allowed: WaUser[]; // who may talk to the AI on WhatsApp
   lang: Lang; voice: string;
+  robot: number; // robot colour on her voice: 0 Normal, 0.3 Light, 0.6 Medium, 1 Strong
   orb: { color: OrbColor; size: OrbSize; ring: boolean };
 }
 export const DEFAULT_PROFILE: Profile = {
@@ -19,14 +20,17 @@ export const DEFAULT_PROFILE: Profile = {
   whatsapp: '', email: '', photo: '', address: '', pincode: '', state: 'Maharashtra', shop_type: 'Wine shop', open_time: '10:00', close_time: '22:30',
   license_type: '', gstin: '', pan: '', upi: '',
   wa_ai: true, wa_allowed: [],
-  lang: 'hinglish', voice: 'Aoede', orb: { color: 'aurora', size: 'm', ring: true },
+  lang: 'hinglish', voice: 'Aoede', robot: 0, orb: { color: 'aurora', size: 'm', ring: true },
 };
-/** Gemini Live voices: label shown to the owner. */
+/** Gemini Live voices: label shown to the owner. male = an aadmi voice (the Female / Male switch). */
 export const VOICES: { id: string; label: string }[] = [
   { id: 'Aoede', label: 'Aoede (aurat, shaant)' }, { id: 'Kore', label: 'Kore (aurat, saaf)' }, { id: 'Leda', label: 'Leda (aurat, jawan)' },
   { id: 'Zephyr', label: 'Zephyr (aurat, tez)' }, { id: 'Puck', label: 'Puck (aadmi, khush)' }, { id: 'Charon', label: 'Charon (aadmi, gehra)' },
   { id: 'Fenrir', label: 'Fenrir (aadmi, josh)' }, { id: 'Orus', label: 'Orus (aadmi, pakka)' },
 ];
+/** Female / Male switch: is this an aadmi voice, and the voice each side starts on. */
+export const isMaleVoice = (id: string) => !!VOICES.find(v => v.id === id)?.label.includes('aadmi');
+export const DEFAULT_VOICE = { female: 'Aoede', male: 'Puck' } as const;
 export const LANGS: { id: Lang; label: string; native: string }[] = [
   { id: 'hinglish', label: 'Hinglish', native: 'Hinglish' }, { id: 'hindi', label: 'Hindi', native: 'हिंदी' }, { id: 'marathi', label: 'Marathi', native: 'मराठी' },
 ];
@@ -61,6 +65,7 @@ export function mergeProfile(cur: Profile, b: any): Profile {
   if (b?.photo !== undefined && (b.photo === '' || (/^data:image\/(jpeg|png|webp);base64,/.test(b.photo) && b.photo.length < 400_000))) next.photo = b.photo;
   if (LANGS.some(l => l.id === b?.lang)) next.lang = b.lang;
   if (VOICES.some(v => v.id === b?.voice)) next.voice = b.voice;
+  if ([0, 0.3, 0.6, 1].includes(b?.robot)) next.robot = b.robot;
   if (ORB_COLORS.some(c => c.id === b?.orb?.color)) next.orb.color = b.orb.color;
   if (['s', 'm', 'l'].includes(b?.orb?.size)) next.orb.size = b.orb.size;
   if (typeof b?.orb?.ring === 'boolean') next.orb.ring = b.orb.ring;

@@ -6,6 +6,7 @@ import { api, auth, refreshProfile, type UploadRow, type WAStatus , type StaffRo
 import { useT } from '../utils/i18n';
 import { LANGS, ORB_COLORS, VOICES, SHOP_TYPES, LICENSE_TYPES, STATES, type Profile } from '../domain/profile';
 import { Orb } from '../components/Orb';
+import { VoiceStyle } from '../components/VoiceStyle';
 
 const TABS: SettingsTab[] = ['Profile', 'WhatsApp', 'Orb', 'Bhasha', 'Uploads', 'Staff'];
 
@@ -149,10 +150,11 @@ function OrbForm({ pr, save }: { pr: Profile; save: Save }) {
         <div className="seg">{[true, false].map(v => (
           <button key={String(v)} className={pr.orb.ring === v ? 'on' : ''} onClick={() => save({ orb: { ring: v } }, false)}>{t(v ? 'Chalu' : 'Band')}</button>))}</div>
         <h3 className="lbl">{t('Uski awaaz')}</h3>
-        <select className="inp" value={pr.voice} onChange={e => save({ voice: e.target.value })}>
+        <VoiceStyle />
+        <select className="inp" value={pr.voice} onChange={async e => { const v = e.target.value; await save({ voice: v }); const { rt } = await import('../utils/realtime'); void rt.switchVoice(); }}>
           {VOICES.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
         </select>
-        <p className="muted small">{t('Agli baat se nayi bhasha').replace('bhasha', 'awaaz')}</p>
+        <p className="muted small">Baat karte hue bhi badal sakte hain: robot turant, nayi awaaz ek second mein.</p>
       </section>
       <section className="card set-card orb-preview"><Orb /></section>
     </div>

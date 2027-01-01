@@ -129,6 +129,22 @@ class Realtime {
     }
   }
 
+  /**
+   * Voice changed (Settings or "aadmi ki awaaz"): Gemini fixes the voice per connection, so move to a new one
+   * with the new voice that resumes the SAME conversation (like renew): no greeting, nothing lost, ~1 s.
+   * Waits until she finishes her sentence. Not talking: the next start simply uses the new voice.
+   */
+  async switchVoice() {
+    this.forgetToken(); // a prefetched token still has the old voice
+    const d = this.driver;
+    if (!d || !this.mic) return;
+    if (await this.renew(d, 15_000)) return;
+    // no resume handle yet (just started): restart the usual way
+    this.stop();
+    await new Promise(r => setTimeout(r, 400));
+    void this.start();
+  }
+
   private drops: number[] = [];
   /** The line dropped (network, server timeout): reconnect quietly and carry on from the last question.
    *  Mic, audio and the draft on screen stay as they are. Gives up after 3 drops in 2 minutes. */

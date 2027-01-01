@@ -427,6 +427,14 @@ export async function settingsTool(a: { action?: string; value?: string; phone?:
       restartVoice();
       return { ok: true, say: 'Awaaz badal rahi hoon. Ek second.' };
     }
+    case 'robot': {
+      // "robot awaaz medium karo" / "thoda robot" / "normal awaaz": the robot colour on her voice, heard at once
+      const lv = /(normal|saadi|sadi|band|off|insaan)/.test(v) ? 0 : /(strong|zyada|full|pura|poora|tez)/.test(v) ? 1
+        : /(medium|beech|madhyam)/.test(v) ? 0.6 : /(light|thoda|halka|kam)/.test(v) ? 0.3 : null;
+      if (lv == null) return { ok: false, say: 'Normal, light, medium ya strong?' };
+      await set({ robot: lv }, 'robot awaaz');
+      return { ok: true, say: lv ? `Robot awaaz ${['', 'light', 'medium', 'strong'][[0, 0.3, 0.6, 1].indexOf(lv)]} kar di.` : 'Normal awaaz kar di.' };
+    }
     case 'orb_color': {
       const words: Record<string, string> = { hara: 'emerald', green: 'emerald', neela: 'ocean', blue: 'ocean', samundar: 'ocean', laal: 'sunset', red: 'sunset', orange: 'sunset', narangi: 'sunset', sham: 'sunset', sona: 'gold', sunehra: 'gold', gold: 'gold', peela: 'gold', yellow: 'gold', gulabi: 'rose', pink: 'rose', baingani: 'aurora', purple: 'aurora', aurora: 'aurora', pehle: 'aurora', default: 'aurora' };
       const id = Object.entries(words).find(([w]) => v.includes(w))?.[1] ?? ORB_COLORS.find(c => v.includes(c.id))?.id;
@@ -494,10 +502,6 @@ function restartVoice() {
       if (v !== 'speaking' && v !== 'thinking') break;
       await new Promise(r => setTimeout(r, 300));
     }
-    rt.forgetToken();
-    if (!rt.connected) return;
-    rt.stop();
-    await new Promise(r => setTimeout(r, 500));
-    rt.start();
-  }, 1500);
+    void rt.switchVoice(); // same conversation on a new line with the new voice / language
+  }, 300);
 }

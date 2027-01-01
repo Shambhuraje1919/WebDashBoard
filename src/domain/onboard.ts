@@ -19,8 +19,8 @@ export const STEP_KEYS = STEPS.map(s => s.key) as StepKey[];
 
 /** First line: by name when sign-up already gave it (then the name question is skipped). */
 export const onboardGreeting = (name = '') => name
-  ? `Namaste ${name.split(/\s+/)[0]} ji! Main FreeDive AI hoon. Chaliye, do minute mein aapki dukaan set karte hain. ${STEPS[1].q}`
-  : `Namaste! Main FreeDive AI hoon. Chaliye, do minute mein aapki dukaan set karte hain. ${STEPS[0].q}`;
+  ? `Namaste ${name.split(/\s+/)[0]} ji! Chaliye, do minute mein aapki dukaan set karte hain. ${STEPS[1].q}`
+  : `Namaste! Chaliye, do minute mein aapki dukaan set karte hain. ${STEPS[0].q}`;
 export const nextStep = (done: readonly string[]) => STEPS.find(s => !done.includes(s.key)) ?? null;
 
 /** A clean value for the profile, or what to tell the owner. */
